@@ -44,11 +44,19 @@
 <div class="profile-back" id="profileBack" aria-hidden="true">
   <section class="profile-card" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
     <button class="profile-close" id="profileClose" type="button" aria-label="Profili kapat">×</button>
-    <div class="profile-avatar">👤</div>
+    <div class="profile-avatar" id="profileAvatar"><span id="profileAvatarFallback">👤</span><img id="profileAvatarImage" alt="Profil fotoğrafı" hidden /></div>
     <h2 id="profileTitle">Oyuncu Profili</h2>
     <div class="profile-name" id="profileName">Yükleniyor...</div>
     <div class="profile-email-label">GMAIL</div>
     <div class="profile-email" id="profileEmail">Yükleniyor...</div>
+    <form id="profileEditForm" class="profile-edit-form">
+      <h3>Profili Düzenle</h3><label for="editPlayerName">Oyuncu adı</label>
+      <input id="editPlayerName" type="text" minlength="2" maxlength="20" autocomplete="nickname" required />
+      <label for="profileAvatarFile">Profil fotoğrafı</label><input id="profileAvatarFile" type="file" accept="image/*" />
+      <small>Fotoğraf otomatik olarak küçültülür ve hesabına kaydedilir.</small>
+      <button type="submit" class="btn btn-green" style="width:100%">PROFİLİ KAYDET</button>
+      <p id="profileEditStatus" class="password-change-status" role="status" aria-live="polite"></p>
+    </form>
     <form id="changePasswordForm" class="password-change-form">
       <h3>Şifre Değiştir</h3>
       <label for="currentAccountPassword">Mevcut şifre</label>
