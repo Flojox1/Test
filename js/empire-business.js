@@ -293,8 +293,9 @@ export function openShelterPage(containerId) {
   renderShelterPage(containerId);
 }
 
+let shelterEventsInitialized = false;
 export function initEmpireBusiness() {
-  if (document.getElementById('shelterPageStyles')) return;
+  if (!document.getElementById('shelterPageStyles')) {
   const style = document.createElement('style');
   style.id = 'shelterPageStyles';
   style.textContent = `
@@ -317,6 +318,9 @@ export function initEmpireBusiness() {
     @media(max-width:420px){.shelter-material-row{align-items:flex-start;flex-direction:column}.shelter-material-row .btn{width:100%}.shelter-buy-controls{grid-template-columns:78px minmax(0,1fr);width:100%}.shelter-buy-controls .btn{width:100%;font-size:.64rem;padding:9px 5px}.shelter-slots{grid-template-columns:1fr}}
   `;
   document.head.appendChild(style);
+  }
+  if (shelterEventsInitialized) return;
+  shelterEventsInitialized = true;
 
   // Elemanlar ekranını ana oyun click delegasyonundan bağımsız aç.
   document.addEventListener('click',event=>{
