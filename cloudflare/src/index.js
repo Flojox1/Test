@@ -234,7 +234,16 @@ async function handleChatSend(request,env){
  const result=await dbRequest("chat",env,"POST",{uid:user.uid,name,text,ts:Date.now(),isMod});return json({success:true,id:result?.name||null});
 }
 async function handleModeratorApi(request,env){
- const actor=await requireModerator(request,env),body=await request.json().catch(()=>({})),action=String(body.action||""),uid=String(body.uid||"");
+ const token=request.headers.get("Authorization")?.replace(/^Bearer\s+/i,"");if(!token)return json({error:"Oturum gerekli."},401);
+ const actor=await verifyFirebaseToken(token,env),body=await request.json().catch(()=>({})),action=String(body.action||""),uid=String(body.uid||"");
+ const actorIsMod=actor.uid===ADMIN_UID||(await dbRequest(`moderators/${encodeURIComponent(actor.uid)}`,env))===true;
+ if(action==="status")return json({success:true,isModerator:actorIsMod,chatEnabled:(await dbRequest("settings/chatEnabled",env))!==false});
+ if(!actorIsMod)return json({error:"Moderatör yetkisi gerekli."},403);
+ if(action==="target-status"){
+  if(!uid)return json({error:"Oyuncu kimliği gerekli."},400);
+  const targetIsMod=uid===ADMIN_UID||(await dbRequest(`moderators/${encodeURIComponent(uid)}`,env))===true;
+  return json({success:true,isModerator:targetIsMod});
+ }
  if(action==="toggle"){await dbRequest("settings/chatEnabled",env,"PUT",!!body.enabled);return json({success:true,chatEnabled:!!body.enabled});}
  if(action==="delete"&&body.id){await dbRequest(`chat/${encodeURIComponent(String(body.id))}`,env,"DELETE");return json({success:true});}
  if(!uid||uid===ADMIN_UID||(await dbRequest(`moderators/${encodeURIComponent(uid)}`,env))===true)return json({error:"Yönetici veya moderatör hesabına bu işlem uygulanamaz."},400);
