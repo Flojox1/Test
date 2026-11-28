@@ -72,7 +72,8 @@ function shelterFor(containerId) {
 }
 
 function getContainer(containerId) {
-  return state.containers.find(item => Number(item.id) === Number(containerId));
+  const containers = Array.isArray(state.containers) ? state.containers : [];
+  return containers.find(item => item && Number(item.id) === Number(containerId));
 }
 
 function ensureShelterLayout(shelter) {
