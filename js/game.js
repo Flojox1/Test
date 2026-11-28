@@ -899,6 +899,22 @@ function renderContainerView(cont) {
   tabContent.innerHTML = html;
 }
 
+/* ---------- BÖLGE PATRONLARI ---------- */
+const TURKEY_REGIONS=[
+{name:'Marmara',boss:'Kara Veyron',title:'Boğazların Gölge Hâkimi',color:'#8d6b3e',plates:[10,11,16,17,22,34,39,41,54,59,77],cx:150,cy:145},
+{name:'Ege',boss:'Ege Şahini',title:'Kıyıların Sessiz Kralı',color:'#4e896d',plates:[3,9,20,35,43,45,48,64],cx:150,cy:285},
+{name:'Akdeniz',boss:'Akrep Rıza',title:'Güney Limanlarının Efendisi',color:'#a66a43',plates:[1,7,15,31,32,33,46,80],cx:340,cy:365},
+{name:'İç Anadolu',boss:'Vinceti Patronu',title:'Bozkırın Demir Yumruğu',color:'#9b8742',plates:[6,18,26,38,40,42,50,51,58,66,68,70,71],cx:420,cy:185},
+{name:'Karadeniz',boss:'Fırtına Laz',title:'Kuzey Hattının Hükümdarı',color:'#477f9a',plates:[5,8,14,19,28,29,37,52,53,55,57,60,61,67,69,74,78,81],cx:590,cy:65},
+{name:'Doğu Anadolu',boss:'Kurt Bey',title:'Doğu Geçitlerinin Ağası',color:'#765b9b',plates:[4,12,13,23,24,25,30,36,44,49,62,65,75,76],cx:830,cy:205},
+{name:'Güneydoğu Anadolu',boss:'Barut Şahin',title:'Mezopotamya’nın Karanlık Gücü',color:'#9a4f55',plates:[2,21,27,47,56,63,72,73,79],cx:700,cy:325}
+];
+let showRegionBosses=false;
+function regionBossesHtml(){
+ const paths=TURKEY_REGIONS.flatMap(region=>PROVINCES.filter(p=>region.plates.includes(Number(p.plate))).map(p=>'<path class="region-province" fill="'+region.color+'" d="'+p.path+'"><title>'+region.name+' · '+p.name+'</title></path>')).join('');
+ const labels=TURKEY_REGIONS.map(r=>'<g class="region-map-label" transform="translate('+r.cx+' '+r.cy+')"><rect x="-68" y="-16" width="136" height="32" rx="8" fill="#10150f" stroke="'+r.color+'" stroke-width="2"/><text text-anchor="middle" dominant-baseline="middle" fill="#fff2d0" font-size="11" font-weight="800">'+r.name+'</text></g>').join('');
+ return '<section class="region-boss-view"><div class="region-boss-heading"><div><span class="region-kicker">GÜÇ DENGESİ · TÜRKİYE</span><h3>Bölge Patronları</h3><p>Her bölge kendi hâkimiyetini koruyor. İleride bu isimler savaş ve bölge hâkimiyeti sisteminin rakipleri olacak.</p></div><button class="btn btn-ghost" data-action="closeRegionBosses">← Haritaya Dön</button></div><div class="region-map-frame"><svg class="region-map" viewBox="0 0 1000 422" role="img" aria-label="Türkiye’nin yedi coğrafi bölgesi">'+paths+labels+'</svg></div><div class="region-boss-grid">'+TURKEY_REGIONS.map((r,i)=>'<article class="region-boss-card" style="--boss-color:'+r.color+'"><div class="region-boss-number">0'+(i+1)+' · BÖLGE HÂKİMİYETİ</div><h4>'+r.name+'</h4><div class="region-boss-name">'+r.boss+'</div><p>'+r.title+'</p><span class="region-status">⚔ Hüküm sürüyor</span></article>').join('')+'</div></section>';
+}
 /* ---------- ARSALAR (TÜRKİYE HARİTASI) ---------- */
 const MAP_DIM = MAP_VIEWBOX.split(' ').map(Number);
 const MAP_W = MAP_DIM[2];
@@ -1026,6 +1042,7 @@ function plotPanelHtml(p) {
 }
 
 export function renderArsalar() {
+  if(showRegionBosses){tabContent.innerHTML=regionBossesHtml();return;}
   const sel = selectedPlate != null ? getProvince(selectedPlate) : null;
   const paths = [];
   let selPath = '';   // seçili il en üstte çizilsin (kenar çizgisi komşular altında kalmasın)
@@ -1049,6 +1066,7 @@ export function renderArsalar() {
       <div class="map-box">
         <div class="map-tools">
           <select class="setting-select" id="provSelect"><option value="">İl seç…</option>${options}</select>
+          <button class="btn btn-ghost region-boss-toggle" data-action="openRegionBosses">Bölge Patronları</button>
           <div class="zoom">
             <button class="btn btn-ghost" data-action="mapZoomIn" aria-label="Yakınlaştır">+</button>
             <button class="btn btn-ghost" data-action="mapZoomOut" aria-label="Uzaklaştır">−</button>
@@ -1567,6 +1585,8 @@ export function setupEvents() {
       selectedPlate = parseInt(btn.dataset.plate); renderArsalar();
     }
     else if (a === 'closePanel') { selectedPlate = null; renderArsalar(); }
+    else if (a === 'openRegionBosses') { showRegionBosses=true; renderArsalar(); }
+    else if (a === 'closeRegionBosses') { showRegionBosses=false; renderArsalar(); }
     else if (a === 'buyPlot') buyPlot(parseInt(btn.dataset.plate));
     else if (a === 'goPlot') goToProduction(parseInt(btn.dataset.plate));
     else if (a === 'mapZoomIn')  zoomMap(tabContent.querySelector('#trMap'), 1.5);
