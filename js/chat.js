@@ -40,14 +40,14 @@ function addMessage(msg, isSelf, messageId) {
   const empty = chatMessages.querySelector('.chat-empty');
   if (empty) empty.remove();
   const div = document.createElement('div');
-  div.className = 'msg' + (isSelf ? ' self' : '');
+  div.className = 'msg' + (isSelf ? ' self' : '') + (msg.system === true ? ' msg-system' : '');
   if (messageId) div.dataset.messageId = messageId;
-  div.dataset.userUid = msg.uid || msg.userId || msg.senderUid || '';
+  div.dataset.userUid = msg.system === true ? '' : (msg.uid || msg.userId || msg.senderUid || '');
   div.dataset.userName = msg.name || 'Oyuncu';
   const who = document.createElement('span');
-  who.className = 'who chat-profile-link';
-  who.textContent = (msg.isMod ? '[MOD] ' : '') + (msg.name || (isSelf ? myName : 'Anonim'));
-  who.dataset.profileUid=msg.uid||msg.userId||msg.senderUid||'';who.dataset.profileName=msg.name||'';who.setAttribute('role','button');who.tabIndex=0;
+  who.className = msg.system === true ? 'who msg-system-title' : 'who chat-profile-link';
+  who.textContent = msg.system === true ? (msg.name || '⚖️ MODERASYON') : ((msg.isMod ? '[MOD] ' : '') + (msg.name || (isSelf ? myName : 'Anonim')));
+  if(msg.system !== true){who.dataset.profileUid=msg.uid||msg.userId||msg.senderUid||'';who.dataset.profileName=msg.name||'';who.setAttribute('role','button');who.tabIndex=0;}
   const body = document.createElement('div');
   body.className = 'body';
   body.textContent = msg.text || '';
@@ -89,7 +89,7 @@ export async function initChat() {
     };
     onValue(ref(db,`users/${myUid}/chatRestriction`),snap=>{const wasMuted=myMuted;myMuteRecord=snap.val();const expired=!!myMuteRecord&&myMuteRecord!==true&&Number(myMuteRecord.until)>0&&Number(myMuteRecord.until)<=Date.now();myMuted=!!myMuteRecord&&!expired&&(myMuteRecord===true||!Number(myMuteRecord.until)||Number(myMuteRecord.until)>Date.now());if(myMuted)muteEndedNotice='';else if(expired)muteEndedNotice='Susturma süren doldu. Artık sohbette mesaj yazabilirsin.';else if(wasMuted)muteEndedNotice='Susturman kaldırıldı. Artık sohbette mesaj yazabilirsin.';refreshComposer();},error=>console.warn('Firebase susturma bilgisi okunamadı:',error));
     setInterval(()=>{if(myMuted&&myMuteRecord&&myMuteRecord!==true&&Number(myMuteRecord.until)>0&&Number(myMuteRecord.until)<=Date.now()){myMuted=false;muteEndedNotice='Susturma süren doldu. Artık sohbette mesaj yazabilirsin.';refreshComposer();}},1000);
-    const style=document.createElement('style');style.textContent='.chat-mod-actions{display:flex;gap:6px;margin-top:6px}.chat-mod-actions button{font-size:11px;padding:4px 8px;border-radius:6px;border:1px solid #744;background:#321;color:#fff}.chat-mod-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px 12px;border-top:1px solid rgba(255,255,255,.08)}.chat-mod-toolbar[hidden]{display:none!important}.chat-mod-toolbar span{font-size:11px;color:#d8b35b;font-weight:bold}.chat-mod-toolbar button{background:#563f18;color:#fff;border:1px solid #9b7831;padding:9px 14px;border-radius:8px;min-height:38px}.chat-restriction-notice{white-space:normal;overflow-wrap:anywhere;padding:8px 12px;color:#ffb4a8;background:rgba(120,35,25,.22);border-top:1px solid rgba(255,130,100,.22);font-size:12px;line-height:1.5}.chat-restriction-notice[hidden]{display:none!important}';document.head.appendChild(style);
+    const style=document.createElement('style');style.textContent='.chat-mod-actions{display:flex;gap:6px;margin-top:6px}.chat-mod-actions button{font-size:11px;padding:4px 8px;border-radius:6px;border:1px solid #744;background:#321;color:#fff}.chat-mod-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px 12px;border-top:1px solid rgba(255,255,255,.08)}.chat-mod-toolbar[hidden]{display:none!important}.chat-mod-toolbar span{font-size:11px;color:#d8b35b;font-weight:bold}.chat-mod-toolbar button{background:#563f18;color:#fff;border:1px solid #9b7831;padding:9px 14px;border-radius:8px;min-height:38px} .msg-system{border:1px solid rgba(218,174,78,.42);background:linear-gradient(110deg,rgba(94,60,20,.35),rgba(28,25,15,.9));padding:9px 11px;border-radius:9px;margin:8px 0}.msg-system-title{color:#e8c56a!important;font-size:.68rem!important;letter-spacing:1.3px!important}.msg-system .body{color:#f3e7c7;font-weight:600}.chat-restriction-notice{white-space:normal;overflow-wrap:anywhere;padding:8px 12px;color:#ffb4a8;background:rgba(120,35,25,.22);border-top:1px solid rgba(255,130,100,.22);font-size:12px;line-height:1.5}.chat-restriction-notice[hidden]{display:none!important}';document.head.appendChild(style);
     async function modAction(payload){const token=await auth.currentUser.getIdToken(),response=await fetch('https://email.akar4dogukan.workers.dev/mod/chat-action',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Moderasyon işlemi başarısız.');return result;}
     try{
       const status=await modAction({action:'status'});

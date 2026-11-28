@@ -260,7 +260,13 @@ async function handleModeratorApi(request,env){
   if(!reason)return json({error:"İşlem sebebini yaz."},400);
   if(!Number.isSafeInteger(durationMs)||durationMs<60000||durationMs>315360000000)return json({error:"Süre geçersiz. En az 1 dakika, en fazla 10 yıl."},400);
   const record={reason,by:actor.uid,createdAt:Date.now(),until:Date.now()+durationMs,durationMs};
-  await dbRequest(`${action==="mute"?"muted":"banned"}/${encodeURIComponent(uid)}`,env,"PUT",record);if(action==="mute")await dbRequest(`users/${encodeURIComponent(uid)}/chatRestriction`,env,"PUT",record);
+  await dbRequest(`${action==="mute"?"muted":"banned"}/${encodeURIComponent(uid)}`,env,"PUT",record);if(action==="mute"){await dbRequest(`users/${encodeURIComponent(uid)}/chatRestriction`,env,"PUT",record);
+   const [actorProfile,targetProfile]=await Promise.all([dbRequest(`users/${encodeURIComponent(actor.uid)}/profile`,env),dbRequest(`users/${encodeURIComponent(uid)}/profile`,env)]);
+   const actorName=String(actorProfile?.name||"Bir moderatör").slice(0,40),targetName=String(targetProfile?.name||"Bir oyuncu").slice(0,40);
+   const minutes=Math.ceil(durationMs/60000),days=Math.floor(minutes/1440),hours=Math.floor((minutes%1440)/60),mins=minutes%60;
+   const durationLabel=[days?days+" gün":"",hours?hours+" saat":"",mins?mins+" dakika":""].filter(Boolean).join(" ")||"1 dakikadan az";
+   await dbRequest("chat",env,"POST",{system:true,name:"⚖️ MODERASYON",text:actorName+", "+targetName+" adlı oyuncuyu susturdu. Sebep: "+reason+" · Süre: "+durationLabel,ts:Date.now(),moderation:{type:"mute",by:actor.uid,target:uid,reason,durationMs,until:record.until}});
+  }
  }else if(action==="unmute"||action==="unban"){
   await dbRequest(`${action==="unmute"?"muted":"banned"}/${encodeURIComponent(uid)}`,env,"DELETE");if(action==="unmute")await dbRequest(`users/${encodeURIComponent(uid)}/chatRestriction`,env,"DELETE");
  }else return json({error:"Bilinmeyen moderatör işlemi."},400);
