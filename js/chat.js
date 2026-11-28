@@ -77,13 +77,16 @@ export async function initChat() {
     const db = getDatabase(app);
     const profile = await get(ref(db, `users/${auth.currentUser.uid}/profile`));
     myUid=auth.currentUser.uid;myName=profile.val()?.name||'Oyuncu';
-    let myMuted=false;
+    let myMuted=false,myMuteRecord=null;
+    let muteNotice=document.getElementById('chatRestrictionNotice');if(!muteNotice){muteNotice=document.createElement('div');muteNotice.id='chatRestrictionNotice';muteNotice.className='chat-restriction-notice';chatForm.insertAdjacentElement('afterend',muteNotice);}
     const refreshComposer=()=>{
       const blocked=!isModerator&&(!globalChatEnabled||myMuted);
       chatInput.disabled=blocked;chatSend.disabled=blocked;
       chatInput.placeholder=myMuted&&!isModerator?'Sohbette susturuldun':!globalChatEnabled&&!isModerator?'Sohbet yönetici tarafından kapatıldı':'Mesaj yaz...';
-    };onValue(ref(db,`muted/${myUid}`),snap=>{const record=snap.val();myMuted=record===true||(record&&typeof record==='object'&&(!Number(record.until)||Number(record.until)>Date.now()));refreshComposer();});
-    const style=document.createElement('style');style.textContent='.chat-mod-actions{display:flex;gap:6px;margin-top:6px}.chat-mod-actions button{font-size:11px;padding:4px 8px;border-radius:6px;border:1px solid #744;background:#321;color:#fff}.chat-mod-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px 12px;border-top:1px solid rgba(255,255,255,.08)}.chat-mod-toolbar[hidden]{display:none!important}.chat-mod-toolbar span{font-size:11px;color:#d8b35b;font-weight:bold}.chat-mod-toolbar button{background:#563f18;color:#fff;border:1px solid #9b7831;padding:9px 14px;border-radius:8px;min-height:38px}';document.head.appendChild(style);
+      if(muteNotice){if(myMuted&&!isModerator){const reason=myMuteRecord===true?'Sebep belirtilmemiş':String(myMuteRecord?.reason||'Sebep belirtilmemiş');const until=Number(myMuteRecord?.until||0),mins=until?Math.ceil(Math.max(0,until-Date.now())/60000):0;muteNotice.textContent='SUSTURULDUN · Sebep: '+reason+(until?' · Kalan süre: '+(mins>=1440?Math.floor(mins/1440)+' gün '+Math.floor(mins%1440/60)+' saat':mins>=60?Math.floor(mins/60)+' saat '+mins%60+' dakika':mins+' dakika'):' · Süresiz');muteNotice.hidden=false;}else muteNotice.hidden=true;}
+    };onValue(ref(db,`muted/${myUid}`),snap=>{myMuteRecord=snap.val();const record=myMuteRecord;myMuted=record===true||(record&&typeof record==='object'&&(!Number(record.until)||Number(record.until)>Date.now()));refreshComposer();});
+    setInterval(()=>{if(myMuteRecord&&myMuteRecord!==true&&Number(myMuteRecord.until)>0){myMuted=Number(myMuteRecord.until)>Date.now();refreshComposer();}},1000);
+    const style=document.createElement('style');style.textContent='.chat-mod-actions{display:flex;gap:6px;margin-top:6px}.chat-mod-actions button{font-size:11px;padding:4px 8px;border-radius:6px;border:1px solid #744;background:#321;color:#fff}.chat-mod-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px 12px;border-top:1px solid rgba(255,255,255,.08)}.chat-mod-toolbar[hidden]{display:none!important}.chat-mod-toolbar span{font-size:11px;color:#d8b35b;font-weight:bold}.chat-mod-toolbar button{background:#563f18;color:#fff;border:1px solid #9b7831;padding:9px 14px;border-radius:8px;min-height:38px}.chat-restriction-notice{padding:8px 12px;color:#ffb4a8;background:rgba(120,35,25,.22);border-top:1px solid rgba(255,130,100,.22);font-size:12px;line-height:1.5}.chat-restriction-notice[hidden]{display:none!important}';document.head.appendChild(style);
     async function modAction(payload){const token=await auth.currentUser.getIdToken(),response=await fetch('https://email.akar4dogukan.workers.dev/mod/chat-action',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Moderasyon işlemi başarısız.');return result;}
     try{
       const status=await modAction({action:'status'});
@@ -136,6 +139,7 @@ export async function initChat() {
         }
         if(isModerator&&targetUid&&targetUid!==myUid&&targetUid!=='florod-admin'&&!targetIsMod){
           const controls=document.createElement('div');controls.className='chat-player-mod-controls';
+          try{const restriction=await modAction({action:'target-restrictions',uid:targetUid});if(restriction.muted){const unmute=document.createElement('button');unmute.type='button';unmute.textContent='Susturmayı Kaldır';unmute.onclick=async()=>{unmute.disabled=true;try{await modAction({action:'unmute',uid:targetUid});alert('Susturma kaldırıldı.');closePlayerPopup();}catch(err){alert(err.message);unmute.disabled=false;}};controls.appendChild(unmute);}if(restriction.banned){const unban=document.createElement('button');unban.type='button';unban.textContent='Banı Kaldır';unban.onclick=async()=>{unban.disabled=true;try{await modAction({action:'unban',uid:targetUid});alert('Ban kaldırıldı.');closePlayerPopup();}catch(err){alert(err.message);unban.disabled=false;}};controls.appendChild(unban);}}catch(error){console.warn('Kısıtlama durumu alınamadı:',error);}
           for(const action of ['mute','ban']){
             const button=document.createElement('button');button.type='button';button.className=action==='ban'?'danger':'';button.textContent=action==='mute'?'Sustur':'Banla';
             button.addEventListener('click',()=>{
