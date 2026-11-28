@@ -180,6 +180,7 @@
   const $ = id => document.getElementById(id);
   const rememberRow=document.createElement('label');rememberRow.style.cssText='display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0';const rememberBox=document.createElement('input');rememberBox.type='checkbox';rememberBox.id='rememberPlayer';rememberBox.style.width='auto';rememberRow.append(rememberBox,document.createTextNode('Beni Hatırla'));$('loginForm').insertBefore(rememberRow,$('loginForm').querySelector('.auth-submit'));
   let mode = 'login';
+  const rememberedEmail=localStorage.getItem('florod.rememberedEmail');if(rememberedEmail){$('loginEmail').value=rememberedEmail;$('rememberPlayer').checked=true;}
   function setMode(next) {
     mode = next;
     $('loginForm').hidden = next !== 'login';
@@ -244,6 +245,7 @@
   $('loginForm').addEventListener('submit', async e => {
     e.preventDefault();
     const form=e.currentTarget, email=$('loginEmail').value.trim(), password=$('loginPassword').value;
+    if($('rememberPlayer').checked)localStorage.setItem('florod.rememberedEmail',email);else localStorage.removeItem('florod.rememberedEmail');
     busy(form,true);
     try {
       await loginWithEmail(email,password);
