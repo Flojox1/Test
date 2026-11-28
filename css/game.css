@@ -815,3 +815,25 @@ body.empire-mode .chat-panel,body.empire-mode .chat-toggle { display:none!import
 .district-container-row small{font-size:.62rem;color:var(--muted)}
 .district-container-row .btn{flex:0 0 auto;font-size:.62rem;padding:8px}
 @media(max-width:420px){.district-container-row{align-items:flex-start;flex-direction:column}.district-container-row .btn{width:100%}}
+
+/* ===== BÖLGE PATRONLARI ===== */
+.map-tools .region-boss-toggle{flex:0 0 auto;padding:8px 10px;font-size:.66rem;white-space:nowrap;border-color:rgba(232,197,106,.45);color:#e8c56a;background:rgba(96,67,25,.2)}
+.region-boss-view{background:linear-gradient(145deg,rgba(22,29,19,.98),rgba(10,13,9,.98));border:1px solid rgba(232,197,106,.28);border-radius:14px;padding:14px;box-shadow:0 18px 55px rgba(0,0,0,.28)}
+.region-boss-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px}
+.region-kicker{font-size:.58rem;letter-spacing:2px;color:#d6b45f;font-weight:800}
+.region-boss-heading h3{font-family:var(--font-head);font-size:1.3rem;color:#f0d58b;margin:5px 0}
+.region-boss-heading p{font-size:.72rem;color:var(--muted);line-height:1.5;max-width:500px}
+.region-map-frame{background:radial-gradient(ellipse at center,rgba(79,91,54,.22),rgba(8,12,8,.95));border:1px solid var(--border);border-radius:12px;padding:8px;margin-bottom:14px}
+.region-map{display:block;width:100%;height:auto;aspect-ratio:1000/422}
+.region-province{stroke:#10150f;stroke-width:1.25;vector-effect:non-scaling-stroke;stroke-linejoin:round;opacity:.9}
+.region-map-label rect{filter:drop-shadow(0 3px 7px rgba(0,0,0,.75))}
+.region-map-label text{font-family:var(--font-body);letter-spacing:.2px}
+.region-boss-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.region-boss-card{position:relative;overflow:hidden;padding:13px;border-radius:10px;border:1px solid color-mix(in srgb,var(--boss-color),transparent 35%);background:linear-gradient(135deg,color-mix(in srgb,var(--boss-color),transparent 86%),rgba(10,14,9,.96))}
+.region-boss-card:before{content:"";position:absolute;right:-22px;top:-28px;width:90px;height:90px;border-radius:50%;background:var(--boss-color);opacity:.12;filter:blur(5px)}
+.region-boss-number{font-size:.52rem;letter-spacing:1.2px;color:var(--boss-color);font-weight:900}
+.region-boss-card h4{font-family:var(--font-head);font-size:1rem;margin:7px 0 3px;color:#f1ead7}
+.region-boss-name{font-size:.9rem;font-weight:900;color:#e8c56a;letter-spacing:.4px}
+.region-boss-card p{font-size:.64rem;color:var(--muted);margin:5px 0 10px}
+.region-status{display:inline-block;padding:4px 7px;border-radius:20px;background:rgba(0,0,0,.28);font-size:.56rem;color:#d9d0b3}
+@media(max-width:560px){.map-tools{flex-wrap:wrap}.map-tools .setting-select{flex:1 1 100%}.map-tools .region-boss-toggle{flex:1}.region-boss-heading{flex-direction:column}.region-map-label rect{display:none}.region-map-label text{font-size:13px}}
