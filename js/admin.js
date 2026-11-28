@@ -53,13 +53,17 @@ function renderPlayers(){
   money.onclick=async()=>{const raw=prompt('Eklenecek para miktarı (ör. 1500, 1.5b, 2.78m, 1mr):','1000');if(raw===null)return;const amount=parseAdminMoney(raw);if(!Number.isFinite(amount)||amount<=0){alert('Geçersiz miktar.');return;}money.disabled=true;try{const result=await api('/admin/player-action',{action:'addMoney',uid:p.uid,amount});p.money=Number(result.money);updateMeta();money.textContent='Eklendi ✓';setTimeout(()=>{money.textContent='Para ekle';money.disabled=false;},900);}catch(e){money.disabled=false;alert(e.message);}};
   const removeMoney=document.createElement('button');removeMoney.className='btn admin-danger';removeMoney.textContent='Para çıkar';
   removeMoney.onclick=async()=>{const raw=prompt('Çıkarılacak para miktarı (ör. 1500, 1.5b, 2.78m, 1mr):','1000');if(raw===null)return;const amount=parseAdminMoney(raw);if(!Number.isFinite(amount)||amount<=0){alert('Geçersiz miktar.');return;}if(!confirm(p.name+' oyuncusundan ₺'+amount.toLocaleString('tr-TR')+' çıkarılsın mı?'))return;removeMoney.disabled=true;try{const result=await api('/admin/player-action',{action:'removeMoney',uid:p.uid,amount});p.money=Number(result.money);updateMeta();removeMoney.textContent='Çıkarıldı ✓';setTimeout(()=>{removeMoney.textContent='Para çıkar';removeMoney.disabled=false;},900);}catch(e){removeMoney.disabled=false;alert(e.message);}};
+  const mod=document.createElement('button');mod.className=p.isModerator?'btn admin-ok':'btn btn-ghost';mod.textContent=p.isModerator?'Mod yetkisini al':'Mod yap';
+  mod.onclick=async()=>{const enabled=!p.isModerator;if(!confirm(p.name+(enabled?' moderatör yapılsın mı?':' moderatörlükten çıkarılsın mı?')))return;mod.disabled=true;try{await api('/admin/player-action',{action:'setModerator',uid:p.uid,enabled});p.isModerator=enabled;mod.textContent=enabled?'Mod yetkisini al':'Mod yap';mod.className=enabled?'btn admin-ok':'btn btn-ghost';}catch(e){alert(e.message);}finally{mod.disabled=false;}};
+  const del=document.createElement('button');del.className='btn admin-danger';del.textContent='Hesabı sil';
+  del.onclick=async()=>{const typed=prompt(p.name+' hesabı Firebase Authentication ve veritabanından kalıcı olarak silinecek. Onaylamak için SIL yaz:');if(typed!=='SIL')return;del.disabled=true;try{await api('/admin/player-action',{action:'deleteAccount',uid:p.uid});await loadPlayers();}catch(e){del.disabled=false;alert(e.message);}};
   const reset=document.createElement('button');reset.className='btn btn-ghost';reset.textContent='Sıfırla';
   reset.onclick=async()=>{if(!confirm(p.name+' oyuncusunun oyun kaydı sıfırlansın mı?'))return;try{await api('/admin/player-action',{action:'reset',uid:p.uid});await loadPlayers();}catch(e){alert(e.message);}};
   const ban=document.createElement('button');ban.className='btn admin-danger';ban.textContent='Banla';
   ban.onclick=async()=>{if(!confirm(p.name+' hesabı banlansın mı?'))return;try{await api('/admin/player-action',{action:'ban',uid:p.uid});await loadPlayers();}catch(e){alert(e.message);}};
   const unban=document.createElement('button');unban.className='btn btn-ghost';unban.textContent='Banı kaldır';
   unban.onclick=async()=>{try{await api('/admin/player-action',{action:'unban',uid:p.uid});alert('Ban kaldırıldı.');}catch(e){alert(e.message);}};
-  actions.append(money,removeMoney,reset,ban,unban);row.append(info,actions);$('playersList').append(row);
+  actions.append(money,removeMoney,mod,reset,ban,unban,del);row.append(info,actions);$('playersList').append(row);
  });
 }
 async function loadChat(){
