@@ -844,6 +844,7 @@ function renderContainerView(cont) {
   const batchesHere = state.batches.filter(b => b.containerId === cont.id);
   const activeBatches = batchesHere.filter(b => !['spent','contaminated'].includes(b.phase));
   const deadBatches = batchesHere.filter(b => ['spent','contaminated'].includes(b.phase));
+  const canOpenShelter = state.plots.some(pl => Number(pl.id) === Number(cont.plotId));
 
   let html = `
     <div class="container-view-head">
@@ -855,7 +856,7 @@ function renderContainerView(cont) {
         </div>
       </div>
       <div class="eb-actions">
-        ${state.empire?.transitionOffer?.purchased ? '<button class="btn btn-ghost" data-action="openShelter" data-container="' + cont.id + '">🕳️ Sığınak</button>' : ''}
+        ${canOpenShelter ? '<button class="btn btn-ghost" data-action="openShelter" data-container="' + cont.id + '">🕳️ Sığınak</button>' : ''}
         ${next ? `<button class="btn btn-green" data-action="openUpgrade" data-id="${cont.id}">Yükselt</button>` : ''}
       </div>
     </div>
