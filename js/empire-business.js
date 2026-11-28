@@ -266,6 +266,7 @@ export function advanceShelterGrowth(){
     changed=true;
   }
   let offersChanged=false;
+  const visibleStaffPage=activeShelterPageId!=null&&activeShelterSubpage==='mehmet-staff';
   for(const container of state.containers||[]){const shelter=shelterFor(container.id);if(!shelter)continue;ensureShelterLayout(shelter);if(initializeShelterTimers(shelter))changed=true;if(refreshStaffOffers(container.id)){changed=true;if(Number(activeShelterPageId)===Number(container.id))offersChanged=true;}}
   if(processShelterStaff())changed=true;if(changed)save();
   if(activeShelterPageId!=null&&activeShelterSubpage==='mehmet-staff'){updateStaffTravelLabels(activeShelterPageId);if(offersChanged){const panel=document.querySelector('[data-staff-offers]');if(panel)panel.innerHTML=staffOffersHtml(shelterStaffData(activeShelterPageId),activeShelterPageId);const summary=panel?.closest('details')?.querySelector('summary');if(summary)summary.innerHTML='<b>Emrinde Olmayanlar ('+shelterStaffData(activeShelterPageId).offers.length+')</b><small> · Yenileme günü: '+state.day+'</small>';}}
