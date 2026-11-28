@@ -239,10 +239,13 @@ async function handleModeratorApi(request,env){
  const actorIsMod=actor.uid===ADMIN_UID||(await dbRequest(`moderators/${encodeURIComponent(actor.uid)}`,env))===true;
  if(action==="status")return json({success:true,isModerator:actorIsMod,chatEnabled:(await dbRequest("settings/chatEnabled",env))!==false});
  if(!actorIsMod)return json({error:"Moderatör yetkisi gerekli."},403);
- if(action==="target-status"){
+ if(action==="target-status"||action==="target-restrictions"){
   if(!uid)return json({error:"Oyuncu kimliği gerekli."},400);
   const targetIsMod=uid===ADMIN_UID||(await dbRequest(`moderators/${encodeURIComponent(uid)}`,env))===true;
-  return json({success:true,isModerator:targetIsMod});
+  if(action==="target-status")return json({success:true,isModerator:targetIsMod});
+  if(targetIsMod)return json({success:true,isModerator:true,muted:false,banned:false});
+  const [muted,banned]=await Promise.all([dbRequest(`muted/${encodeURIComponent(uid)}`,env),dbRequest(`banned/${encodeURIComponent(uid)}`,env)]);
+  return json({success:true,isModerator:false,muted:restrictionActive(muted),banned:restrictionActive(banned)});
  }
  if(action==="toggle"){await dbRequest("settings/chatEnabled",env,"PUT",!!body.enabled);return json({success:true,chatEnabled:!!body.enabled});}
  if(action==="delete"&&body.id){await dbRequest(`chat/${encodeURIComponent(String(body.id))}`,env,"DELETE");return json({success:true});}
