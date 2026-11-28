@@ -12,6 +12,7 @@ const WORKER='https://email.akar4dogukan.workers.dev';
 const $=id=>document.getElementById(id);
 const rememberRow=document.createElement('label');rememberRow.style.cssText='display:flex;align-items:center;gap:8px';const rememberBox=document.createElement('input');rememberBox.type='checkbox';rememberBox.id='rememberAdmin';rememberBox.style.width='auto';rememberRow.append(rememberBox,document.createTextNode('Beni Hatırla'));$('adminLogin').insertBefore(rememberRow,$('adminLogin').querySelector('button[type=submit]'));
 let dbMod=null, chatEnabled=true, playersCache=[];
+const rememberedAdmin=localStorage.getItem('florod.rememberedAdmin');if(rememberedAdmin){$('adminUser').value=rememberedAdmin;$('rememberAdmin').checked=true;}
 async function auth(){return getFirebaseAuth();}
 async function api(path,body){
  const a=await auth(),u=a.currentUser;if(!u)throw new Error('Admin oturumu kapandı.');
@@ -21,7 +22,7 @@ async function api(path,body){
 }
 function status(t,error=false){$('adminStatus').textContent=t;$('adminStatus').style.color=error?'#ff8989':'var(--gold)';}
 async function login(e){
- e.preventDefault();status('Giriş yapılıyor...');
+ e.preventDefault();if($('rememberAdmin').checked)localStorage.setItem('florod.rememberedAdmin',$('adminUser').value.trim());else localStorage.removeItem('florod.rememberedAdmin');status('Giriş yapılıyor...');
  try{
   const r=await fetch(WORKER+'/admin-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('adminUser').value,password:$('adminPass').value})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||'Giriş başarısız.');
