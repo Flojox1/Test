@@ -237,7 +237,7 @@ async function handleModeratorApi(request,env){
  const token=request.headers.get("Authorization")?.replace(/^Bearer\s+/i,"");if(!token)return json({error:"Oturum gerekli."},401);
  const actor=await verifyFirebaseToken(token,env),body=await request.json().catch(()=>({})),action=String(body.action||""),uid=String(body.uid||"");
  const actorIsMod=actor.uid===ADMIN_UID||(await dbRequest(`moderators/${encodeURIComponent(actor.uid)}`,env))===true;
- if(action==="status")return json({success:true,isModerator:actorIsMod,chatEnabled:(await dbRequest("settings/chatEnabled",env))!==false});
+ if(action==="status"){const [chatSetting,ownMute]=await Promise.all([dbRequest("settings/chatEnabled",env),actorIsMod?Promise.resolve(null):dbRequest(`muted/${encodeURIComponent(actor.uid)}`,env)]);return json({success:true,isModerator:actorIsMod,chatEnabled:chatSetting!==false,mute:restrictionActive(ownMute)?ownMute:null});}
  if(!actorIsMod)return json({error:"Moderatör yetkisi gerekli."},403);
  if(action==="target-restrictions"){
   if(!uid)return json({error:"Oyuncu kimliği gerekli."},400);
