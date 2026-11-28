@@ -141,7 +141,7 @@ function renderMehmetPage(containerId) {
   const cartEntries = Object.entries(e.mehmetCart).filter(([key, qty]) => ITEMS[key] && Number(qty) > 0);
   const cartTotal = cartEntries.reduce((sum, [key, qty]) => sum + ITEMS[key].price * Number(qty), 0);
   const cartHtml = cartEntries.length ? cartEntries.map(([key, qty]) => `<div class="shelter-material-row"><span><b>${ITEMS[key].icon} ${ITEMS[key].name}</b><small>${qty} adet × ₺${ITEMS[key].price.toLocaleString('tr-TR')} = ₺${(Number(qty) * ITEMS[key].price).toLocaleString('tr-TR')}</small></span><button class="btn btn-ghost" data-shelter-action="remove-cart" data-item="${key}">Kaldır</button></div>`).join('') : '<p class="hint">Sepetin boş.</p>';
-  root.innerHTML = `<div class="section-head"><h2>Mehmet Reis · Siparişler</h2><button class="btn btn-ghost" data-action="exitShelter" data-container="${containerId}">← Üretime Dön</button></div><p class="hint">Siparişler tüm konteynerlerin için ortaktır. Bir kez tamamlaman yeterli.</p>${orderHtml}${sampleHtml}<div class="container-card shelter-materials"><h3>Mehmet Reis</h3><button class="btn btn-green" data-action="openShelterStaff" data-container="${containerId}">👥 Elemanlar</button></div><div class="container-card shelter-materials"><h3>Mehmet Reis'in Malzeme Kataloğu</h3>${Object.entries(ITEMS).map(([key,item]) => { const unlocked = e.mehmetOrderIndex >= item.unlockOrder; const owned = Number(e.mehmetInventory[key]) || 0; return `<div class="shelter-material-row"><span>${item.icon} <b>${item.name}</b><small>Depoda: ${owned} · Birim fiyat: ₺${item.price.toLocaleString('tr-TR')}</small></span><div class="shelter-buy-controls"><input class="shelter-qty" type="number" min="1" step="1" value="1" data-cart-qty="${key}" aria-label="${item.name} adedi"><button class="btn btn-green" data-shelter-action="add-cart" data-item="${key}" ${!unlocked ? 'disabled' : ''}>Sepete Ekle</button></div></div>`; }).join('')}</div><div class="container-card shelter-materials"><h3>🛒 Alışveriş Sepeti</h3>${cartHtml}<div class="shelter-cart-total">Toplam: ₺${cartTotal.toLocaleString('tr-TR')}</div><button class="btn btn-green shelter-checkout" data-shelter-action="checkout" data-container="${containerId}" ${!cartEntries.length || state.money < cartTotal ? 'disabled' : ''}>Sepeti Satın Al</button><p class="hint">Mevcut paran: ₺${Number(state.money).toLocaleString('tr-TR')}</p></div>`;
+  root.innerHTML = `<div class="section-head"><h2>Mehmet Reis · Siparişler</h2><button class="btn btn-ghost" data-action="exitShelter" data-container="${containerId}">← Üretime Dön</button></div><p class="hint">Siparişler tüm konteynerlerin için ortaktır. Bir kez tamamlaman yeterli.</p>${orderHtml}${sampleHtml}<div class="container-card shelter-materials"><h3>Mehmet Reis</h3><button class="btn btn-green" data-shelter-action="visit-staff" data-container="${containerId}">👥 Elemanlar</button></div><div class="container-card shelter-materials"><h3>Mehmet Reis'in Malzeme Kataloğu</h3>${Object.entries(ITEMS).map(([key,item]) => { const unlocked = e.mehmetOrderIndex >= item.unlockOrder; const owned = Number(e.mehmetInventory[key]) || 0; return `<div class="shelter-material-row"><span>${item.icon} <b>${item.name}</b><small>Depoda: ${owned} · Birim fiyat: ₺${item.price.toLocaleString('tr-TR')}</small></span><div class="shelter-buy-controls"><input class="shelter-qty" type="number" min="1" step="1" value="1" data-cart-qty="${key}" aria-label="${item.name} adedi"><button class="btn btn-green" data-shelter-action="add-cart" data-item="${key}" ${!unlocked ? 'disabled' : ''}>Sepete Ekle</button></div></div>`; }).join('')}</div><div class="container-card shelter-materials"><h3>🛒 Alışveriş Sepeti</h3>${cartHtml}<div class="shelter-cart-total">Toplam: ₺${cartTotal.toLocaleString('tr-TR')}</div><button class="btn btn-green shelter-checkout" data-shelter-action="checkout" data-container="${containerId}" ${!cartEntries.length || state.money < cartTotal ? 'disabled' : ''}>Sepeti Satın Al</button><p class="hint">Mevcut paran: ₺${Number(state.money).toLocaleString('tr-TR')}</p></div>`;
 }
 
 const STAFF_NAMES=['Ali','Mehmet','Can','Emre','Burak','Yusuf','Mert','Efe','Kerem','Onur','Kaan','Arda','Serkan','Umut','Tolga','Deniz','Baran','Berk','Furkan','Oğuz'],STAFF_SURNAMES=['Yılmaz','Kaya','Demir','Şahin','Çelik','Yıldız','Aydın','Öztürk','Arslan','Doğan','Kılıç','Aslan'],STAFF_LOYALTY={1:50,2:70,3:80,4:90,5:100};
@@ -285,7 +285,19 @@ export function leaveShelterPage(){activeShelterPageId=null;activeShelterSubpage
 
 function harvestBotanicals(id,ri,si){const s=shelterFor(id);if(!s)return;ensureShelterLayout(s);const r=s.racks[Number(ri)],slot=Number(si);if(!r||![0,1].includes(slot))return;const ready=r.units[slot].filter(u=>u.nextHarvestTick!=null&&state.tickCount>=u.nextHarvestTick);if(!ready.length)return;const e=economy();e.sihirliYaprakKg=+(Number(e.sihirliYaprakKg)+ready.length*.1).toFixed(2);ready.forEach(u=>{u.nextHarvestDay=state.day+7;u.nextHarvestTick=state.tickCount+84;});save();renderShelterPage(id);}
 function harvestAllBotanicals(id){const s=shelterFor(id);if(!s)return;ensureShelterLayout(s);let count=0;for(const rack of s.racks)for(const slot of rack.units){for(const unit of slot){if(unit.nextHarvestTick!=null&&state.tickCount>=unit.nextHarvestTick){count++;unit.nextHarvestDay=state.day+7;unit.nextHarvestTick=state.tickCount+84;}}}if(!count){alert('Hasada hazır botanik birimi yok.');return;}const e=economy();e.sihirliYaprakKg=+(Number(e.sihirliYaprakKg)+count*.1).toFixed(2);save();renderShelterPage(id);}
-export function openShelterStaffPage(containerId){const target=getContainer(containerId);if(!target||!shelterFor(containerId)){alert('Önce bu konteynerin sığınağını açmalısın.');return;}renderMehmetStaffPage(containerId);}
+export function openShelterStaffPage(containerId){
+  const id=Number(containerId),root=document.getElementById('tabContent');
+  if(!root)return;
+  if(!getContainer(id)){root.innerHTML='<div class="container-card"><h3>Konteyner bulunamadı.</h3><p class="hint">Sayfayı yenileyip tekrar dene.</p></div>';return;}
+  try{
+    if(!shelterFor(id)){renderShelterPage(id);return;}
+    renderMehmetStaffPage(id);
+    if(activeShelterSubpage!=='mehmet-staff')throw new Error('Eleman ekranı oluşturulamadı.');
+  }catch(error){
+    console.error('Elemanlar ekranı açılamadı:',error);
+    root.innerHTML='<div class="section-head"><h2>Mehmet Reis · Elemanlar</h2><button class="btn btn-ghost" data-shelter-action="visit-mehmet" data-container="'+id+'">← Mehmet Reis</button></div><div class="container-card"><h3>Elemanlar yüklenemedi.</h3><p class="hint">Sayfayı yenileyip tekrar deneyebilirsin.</p><button class="btn btn-green" data-shelter-action="visit-staff" data-container="'+id+'">Tekrar Dene</button></div>';
+  }
+}
 
 export function openShelterPage(containerId) {
   const target=getContainer(containerId);
@@ -322,14 +334,6 @@ export function initEmpireBusiness() {
   if (shelterEventsInitialized) return;
   shelterEventsInitialized = true;
 
-  // Elemanlar ekranını ana oyun click delegasyonundan bağımsız aç.
-  document.addEventListener('click',event=>{
-    const button=event.target.closest('[data-action="openShelterStaff"]');
-    if(!button)return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    openShelterStaffPage(Number(button.dataset.container));
-  },true);
   document.addEventListener('input',event=>{if(event.target.id==='tucoSellKg'){const kg=Math.max(0,Number(String(event.target.value).replace(',','.'))||0),total=document.getElementById('tucoSellTotal');if(total)total.textContent='₺'+Math.round(kg*TUCO_POWDER_PRICE).toLocaleString('tr-TR');}});
   document.addEventListener('change',event=>{const city=event.target.closest('[data-staff-city]');if(!city)return;const row=city.closest('[data-staff-row]'),select=row?.querySelector('[data-staff-container]');if(!select)return;const options=staffTargetContainers(row.dataset.staffRow).filter(c=>Number(c.plotId)===Number(city.value));select.innerHTML='<option value="">Konteyner seç...</option>'+options.map(c=>'<option value="'+c.id+'">Konteyner #'+c.id+' · '+(c.districtName||'İlçe belirtilmemiş')+'</option>').join('');});
   document.addEventListener('click', event => {
@@ -339,7 +343,7 @@ export function initEmpireBusiness() {
     const action = button.dataset.shelterAction;
     if (action === 'create') createShelter(containerId);
     else if (action === 'visit-mehmet') renderMehmetPage(containerId);
-    else if (action === 'visit-staff') renderMehmetStaffPage(containerId);
+    else if (action === 'visit-staff') openShelterStaffPage(containerId);
     else if (action === 'hire-staff') { event.preventDefault(); event.stopPropagation(); hireShelterStaff(containerId,button.dataset.staffId); }
     else if (action === 'assign-staff') assignShelterStaff(containerId,button.dataset.staffId,button.closest('[data-staff-row]')?.querySelector('[data-staff-container]')?.value);
     else if (action === 'visit-tuco') visitTuco(containerId);
