@@ -238,7 +238,7 @@ async function handleModeratorApi(request,env){
  const actor=await verifyFirebaseToken(token,env),body=await request.json().catch(()=>({})),action=String(body.action||""),uid=String(body.uid||"");
  const actorIsMod=actor.uid===ADMIN_UID||(await dbRequest(`moderators/${encodeURIComponent(actor.uid)}`,env))===true;
  // Return only the authenticated player's own active mute record; never expose other players' records here.
- if(action==="status"){const [chatSetting,ownMute]=await Promise.all([dbRequest("settings/chatEnabled",env),actorIsMod?Promise.resolve(null):dbRequest(`muted/${encodeURIComponent(actor.uid)}`,env)]);return json({success:true,isModerator:actorIsMod,chatEnabled:chatSetting!==false,mute:restrictionActive(ownMute)?ownMute:null});}
+ if(action==="status"){const [chatSetting,ownMute]=await Promise.all([dbRequest("settings/chatEnabled",env),actorIsMod?Promise.resolve(null):dbRequest(`muted/${encodeURIComponent(actor.uid)}`,env)]);const activeMute=restrictionActive(ownMute)?ownMute:null;if(!actorIsMod){if(activeMute)await dbRequest(`users/${encodeURIComponent(actor.uid)}/chatRestriction`,env,"PUT",activeMute);else await dbRequest(`users/${encodeURIComponent(actor.uid)}/chatRestriction`,env,"DELETE");}return json({success:true,isModerator:actorIsMod,chatEnabled:chatSetting!==false,mute:activeMute});}
  if(!actorIsMod)return json({error:"Moderatör yetkisi gerekli."},403);
  if(action==="target-restrictions"){
   if(!uid)return json({error:"Oyuncu kimliği gerekli."},400);
@@ -260,9 +260,9 @@ async function handleModeratorApi(request,env){
   if(!reason)return json({error:"İşlem sebebini yaz."},400);
   if(!Number.isSafeInteger(durationMs)||durationMs<60000||durationMs>315360000000)return json({error:"Süre geçersiz. En az 1 dakika, en fazla 10 yıl."},400);
   const record={reason,by:actor.uid,createdAt:Date.now(),until:Date.now()+durationMs,durationMs};
-  await dbRequest(`${action==="mute"?"muted":"banned"}/${encodeURIComponent(uid)}`,env,"PUT",record);
+  await dbRequest(`${action==="mute"?"muted":"banned"}/${encodeURIComponent(uid)}`,env,"PUT",record);if(action==="mute")await dbRequest(`users/${encodeURIComponent(uid)}/chatRestriction`,env,"PUT",record);
  }else if(action==="unmute"||action==="unban"){
-  await dbRequest(`${action==="unmute"?"muted":"banned"}/${encodeURIComponent(uid)}`,env,"DELETE");
+  await dbRequest(`${action==="unmute"?"muted":"banned"}/${encodeURIComponent(uid)}`,env,"DELETE");if(action==="unmute")await dbRequest(`users/${encodeURIComponent(uid)}/chatRestriction`,env,"DELETE");
  }else return json({error:"Bilinmeyen moderatör işlemi."},400);
  return json({success:true,actor:actor.uid,action});
 }
