@@ -81,18 +81,24 @@ export async function initChat() {
     onValue(moderatorRef,snap=>{
       isModerator=myUid==='florod-admin'||snap.val()===true;
       const composerBlocked=!isModerator&&(!globalChatEnabled||myMuted);chatInput.disabled=composerBlocked;chatSend.disabled=composerBlocked;chatInput.placeholder=composerBlocked?(myMuted?'Sohbette susturuldun':'Sohbet yönetici tarafından kapatıldı'):'Mesaj yaz...';
-      if(isModerator&&!document.getElementById('chatModToolbar')){
-        const bar=document.createElement('div');bar.id='chatModToolbar';bar.style.cssText='display:flex;gap:8px;padding:8px;align-items:center;flex-wrap:wrap';
-        const label=document.createElement('span');label.textContent='MODERATÖR';label.style.cssText='font-size:11px;color:#d8b35b;font-weight:bold';
-        const toggle=document.createElement('button');toggle.type='button';toggle.id='chatModToggle';toggle.textContent='Sohbeti kapat';toggle.style.cssText='padding:7px 10px;border-radius:7px';
-        toggle.addEventListener('click',async()=>{try{await modAction({action:'toggle',enabled:!globalChatEnabled});}catch(err){alert(err.message);}});
-        bar.append(label,toggle);chatPanel.append(bar);
-      }else if(!isModerator)document.getElementById('chatModToolbar')?.remove();
+      const toolbar=document.getElementById('chatModToolbar'),toggle=document.getElementById('chatModToggle');
+      if(toolbar)toolbar.hidden=!isModerator;
+      if(toggle)toggle.textContent=globalChatEnabled?'Sohbeti Kapat':'Sohbeti Aç';
       chatMessages.querySelectorAll('.chat-mod-actions').forEach(node=>node.remove());
     });
     let myMuted=false;onValue(ref(db,`muted/${myUid}`),snap=>{const record=snap.val();myMuted=record===true||(record&&typeof record==='object'&&(!Number(record.until)||Number(record.until)>Date.now()));const blocked=!isModerator&&(!globalChatEnabled||myMuted);chatInput.disabled=blocked;chatSend.disabled=blocked;chatInput.placeholder=myMuted&&!isModerator?'Sohbette susturuldun':!globalChatEnabled&&!isModerator?'Sohbet yönetici tarafından kapatıldı':'Mesaj yaz...';});
-    const style=document.createElement('style');style.textContent='.chat-mod-actions{display:flex;gap:6px;margin-top:6px}.chat-mod-actions button{font-size:11px;padding:4px 8px;border-radius:6px;border:1px solid #744;background:#321;color:#fff}#chatModToolbar button{background:#563f18;color:#fff;border:1px solid #9b7831}';document.head.appendChild(style);
+    const style=document.createElement('style');style.textContent='.chat-mod-actions{display:flex;gap:6px;margin-top:6px}.chat-mod-actions button{font-size:11px;padding:4px 8px;border-radius:6px;border:1px solid #744;background:#321;color:#fff}.chat-mod-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px 12px;border-top:1px solid rgba(255,255,255,.08)}.chat-mod-toolbar[hidden]{display:none!important}.chat-mod-toolbar span{font-size:11px;color:#d8b35b;font-weight:bold}.chat-mod-toolbar button{background:#563f18;color:#fff;border:1px solid #9b7831;padding:9px 14px;border-radius:8px;min-height:38px}';document.head.appendChild(style);
     async function modAction(payload){const token=await auth.currentUser.getIdToken(),response=await fetch('https://email.akar4dogukan.workers.dev/mod/chat-action',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Moderasyon işlemi başarısız.');return result;}
+    const modToggle=document.getElementById('chatModToggle');
+    if(modToggle&&!modToggle.dataset.bound){
+      modToggle.dataset.bound='1';
+      modToggle.addEventListener('click',async()=>{
+        modToggle.disabled=true;
+        try{const result=await modAction({action:'toggle',enabled:!globalChatEnabled});globalChatEnabled=!!result.chatEnabled;modToggle.textContent=globalChatEnabled?'Sohbeti Kapat':'Sohbeti Aç';}
+        catch(error){alert(error.message);}
+        finally{modToggle.disabled=false;}
+      });
+    }
     async function showPlayerProfile(uid,fallbackName){
       closePlayerPopup();
       const popup=document.createElement('div');popup.id='chatPlayerPopup';popup.className='chat-player-popup';
@@ -144,7 +150,7 @@ export async function initChat() {
     const popupStyle=document.createElement('style');popupStyle.textContent=`.chat-profile-link{cursor:pointer;text-decoration:underline;text-decoration-color:#8a8f7a;text-underline-offset:2px}.chat-profile-link:hover{color:#e8c56a}.chat-player-popup{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.78);display:grid;place-items:center;padding:16px}.chat-player-card{position:relative;width:min(100%,360px);max-height:85dvh;overflow:auto;background:#121610;border:1px solid #48513c;border-radius:14px;padding:22px;color:#e6e8df;text-align:center;box-shadow:0 20px 70px #000}.chat-player-close{position:absolute;right:10px;top:8px;background:none;border:0;color:#ddd;font-size:28px}.chat-player-avatar{width:92px;height:92px;object-fit:cover;border-radius:50%;border:2px solid #8bc34a;margin:8px auto 12px}.chat-player-card h3{font-size:1.15rem;margin:6px}.chat-player-stats{font-size:.8rem;color:#d6c8a0;margin:12px 0}.chat-player-mod-controls{display:flex;gap:8px;margin-top:16px}.chat-player-mod-controls button,.chat-mod-form button{flex:1;padding:10px;border:1px solid #65734f;border-radius:8px;background:#314427;color:#fff}.chat-player-mod-controls .danger{background:#582525;border-color:#a44}.chat-mod-form{display:grid;gap:9px;margin-top:14px;text-align:left}.chat-mod-form input{width:100%;padding:12px;border-radius:7px;border:1px solid #49513f;background:#080b07;color:#fff;font-size:16px}.chat-mod-form b{font-size:.85rem}`;document.head.appendChild(popupStyle);
 
     onValue(ref(db, 'settings/chatEnabled'), snap => {
-      const enabled = !snap.exists() || snap.val() !== false;globalChatEnabled=enabled;const blocked=!isModerator&&(!enabled||myMuted);chatInput.disabled=blocked;chatSend.disabled=blocked;chatInput.placeholder=myMuted&&!isModerator?'Sohbette susturuldun':!enabled&&!isModerator?'Sohbet yönetici tarafından kapatıldı':'Mesaj yaz...';const toggle=document.getElementById('chatModToggle');if(toggle)toggle.textContent=enabled?'Sohbeti kapat':'Sohbeti aç';
+      const enabled = !snap.exists() || snap.val() !== false;globalChatEnabled=enabled;const blocked=!isModerator&&(!enabled||myMuted);chatInput.disabled=blocked;chatSend.disabled=blocked;chatInput.placeholder=myMuted&&!isModerator?'Sohbette susturuldun':!enabled&&!isModerator?'Sohbet yönetici tarafından kapatıldı':'Mesaj yaz...';const toggle=document.getElementById('chatModToggle');if(toggle)toggle.textContent=enabled?'Sohbeti Kapat':'Sohbeti Aç';
       chatStatus.textContent = enabled ? 'Bağlı' : 'Sohbet kapalı';
       chatStatus.classList.toggle('off', !enabled);
     });
