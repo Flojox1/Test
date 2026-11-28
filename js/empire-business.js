@@ -318,6 +318,14 @@ export function initEmpireBusiness() {
   `;
   document.head.appendChild(style);
 
+  // Elemanlar ekranını ana oyun click delegasyonundan bağımsız aç.
+  document.addEventListener('click',event=>{
+    const button=event.target.closest('[data-action="openShelterStaff"]');
+    if(!button)return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    openShelterStaffPage(Number(button.dataset.container));
+  },true);
   document.addEventListener('input',event=>{if(event.target.id==='tucoSellKg'){const kg=Math.max(0,Number(String(event.target.value).replace(',','.'))||0),total=document.getElementById('tucoSellTotal');if(total)total.textContent='₺'+Math.round(kg*TUCO_POWDER_PRICE).toLocaleString('tr-TR');}});
   document.addEventListener('change',event=>{const city=event.target.closest('[data-staff-city]');if(!city)return;const row=city.closest('[data-staff-row]'),select=row?.querySelector('[data-staff-container]');if(!select)return;const options=staffTargetContainers(row.dataset.staffRow).filter(c=>Number(c.plotId)===Number(city.value));select.innerHTML='<option value="">Konteyner seç...</option>'+options.map(c=>'<option value="'+c.id+'">Konteyner #'+c.id+' · '+(c.districtName||'İlçe belirtilmemiş')+'</option>').join('');});
   document.addEventListener('click', event => {
