@@ -101,11 +101,21 @@ export async function initChat() {
       const loading=document.createElement('p');loading.textContent='Profil yükleniyor...';card.append(close,loading);popup.appendChild(card);
       popup.addEventListener('click',ev=>{if(ev.target===popup)closePlayerPopup();});document.body.appendChild(popup);
       try{
-        const token=await auth.currentUser.getIdToken();
-        const response=await fetch('https://email.akar4dogukan.workers.dev/chat/profile',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({uid:uid||'',name:String(fallbackName||'').replace('[MOD] ','').trim()})});
-        const result=await response.json().catch(()=>({}));
-        if(!response.ok)throw new Error(result.error||'Oyuncu profili yüklenemedi.');
-        const targetUid=result.uid,profile=result.profile||{},game=result.game||{};
+        let targetUid=String(uid||'').trim(),record=null;
+        if(targetUid){
+          try{
+            const snapshot=await get(ref(db,`users/${targetUid}`));
+            record=snapshot.val();
+          }catch(error){console.warn('Oyuncu profili doğrudan Firebase üzerinden okunamadı:',error);}
+        }else{
+          try{
+            const snapshot=await get(ref(db,'users')),users=snapshot.val()||{};
+            const wanted=String(fallbackName||'').replace('[MOD] ','').trim().toLocaleLowerCase('tr-TR');
+            const match=Object.entries(users).find(([,user])=>String(user?.profile?.name||user?.gameSave?.playerName||'').trim().toLocaleLowerCase('tr-TR')===wanted);
+            if(match){targetUid=match[0];record=match[1];}
+          }catch(error){console.warn('Eski sohbet mesajının sahibi Firebase üzerinden eşleştirilemedi:',error);}
+        }
+        const profile=record?.profile||{},game=record?.gameSave||{};
         loading.remove();
         const avatar=document.createElement('img');avatar.className='chat-player-avatar';avatar.alt='Profil fotoğrafı';avatar.src=profile.avatarDataUrl||'';if(!avatar.src)avatar.style.display='none';
         const name=document.createElement('h3');name.textContent=profile.name||fallbackName||'Oyuncu';
