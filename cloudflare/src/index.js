@@ -222,15 +222,30 @@ async function requireModerator(request,env){
  if(user.uid!==ADMIN_UID&&(await dbRequest(`moderators/${encodeURIComponent(user.uid)}`,env))!==true)throw new Error("Moderatör yetkisi gerekli.");
  return user;
 }
+function restrictionActive(record){if(record===true)return true;if(!record||typeof record!=="object")return false;return !Number.isFinite(Number(record.until))||Number(record.until)>Date.now();}
+async function handleChatProfile(request,env){
+ const token=request.headers.get("Authorization")?.replace(/^Bearer\\s+/i,"");if(!token)return json({error:"Oturum gerekli."},401);
+ const viewer=await verifyFirebaseToken(token,env);if(!viewer.emailVerified)return json({error:"Doğrulanmış hesap gerekli."},403);
+ const body=await request.json().catch(()=>({}));let uid=String(body.uid||"").trim(),record=null;
+ if(uid)record=await dbRequest(`users/${encodeURIComponent(uid)}`,env);
+ else{
+  const wanted=String(body.name||"").trim().toLocaleLowerCase("tr-TR");
+  if(!wanted)return json({error:"Oyuncu bulunamadı."},400);
+  const users=await dbRequest("users",env)||{};
+  const match=Object.entries(users).find(([,u])=>String(u?.profile?.name||u?.gameSave?.playerName||"").trim().toLocaleLowerCase("tr-TR")===wanted);
+  if(match){uid=match[0];record=match[1];}
+ }
+ if(!uid||!record)return json({error:"Oyuncu profili bulunamadı. Eski mesajın sahibi eşleştirilemedi."},404);
+ return json({success:true,uid,profile:{name:String(record.profile?.name||record.gameSave?.playerName||"Oyuncu"),avatarDataUrl:String(record.profile?.avatarDataUrl||"")},game:{money:Number(record.gameSave?.money||0),day:Number(record.gameSave?.day||1)}});
+}
 async function handleChatSend(request,env){
  const token=request.headers.get("Authorization")?.replace(/^Bearer\s+/i,"");if(!token)return json({error:"Oturum gerekli."},401);
  const user=await verifyFirebaseToken(token,env),body=await request.json().catch(()=>({}));
  const text=String(body.text||"").trim().slice(0,200),name=String(body.name||"").trim().slice(0,40);
  if(!text||!name)return json({error:"Mesaj boş olamaz."},400);
- if((await dbRequest("settings/chatEnabled",env))===false)return json({error:"Sohbet yönetici tarafından kapatıldı."},403);
- if((await dbRequest(`banned/${encodeURIComponent(user.uid)}`,env))===true)return json({error:"Bu hesap banlandı."},403);
- if((await dbRequest(`muted/${encodeURIComponent(user.uid)}`,env))===true)return json({error:"Sohbette susturuldun."},403);
  const isMod=user.uid===ADMIN_UID||(await dbRequest(`moderators/${encodeURIComponent(user.uid)}`,env))===true;
+ if(!isMod&&(await dbRequest("settings/chatEnabled",env))===false)return json({error:"Sohbet moderatör tarafından kapatıldı."},403);
+ for(const kind of ["banned","muted"]){const path=`${kind}/${encodeURIComponent(user.uid)}`,record=await dbRequest(path,env);if(!isMod&&restrictionActive(record)){if(record!==true&&Number(record.until)<=Date.now())await dbRequest(path,env,"DELETE");else return json({error:(kind==="banned"?"Sohbetten banlandın. ":"Sohbette susturuldun. ")+String(record.reason||"")},403);}}
  const result=await dbRequest("chat",env,"POST",{uid:user.uid,name,text,ts:Date.now(),isMod});return json({success:true,id:result?.name||null});
 }
 async function handleModeratorApi(request,env){
@@ -238,16 +253,17 @@ async function handleModeratorApi(request,env){
  if(action==="toggle"){await dbRequest("settings/chatEnabled",env,"PUT",!!body.enabled);return json({success:true,chatEnabled:!!body.enabled});}
  if(action==="delete"&&body.id){await dbRequest(`chat/${encodeURIComponent(String(body.id))}`,env,"DELETE");return json({success:true});}
  if(!uid||uid===ADMIN_UID||(await dbRequest(`moderators/${encodeURIComponent(uid)}`,env))===true)return json({error:"Yönetici veya moderatör hesabına bu işlem uygulanamaz."},400);
- if(action==="mute"||action==="unmute")await dbRequest(`muted/${encodeURIComponent(uid)}`,env,"PUT",action==="mute"?true:null);
- else if(action==="ban"||action==="unban"){
-  const banned=action==="ban";await dbRequest(`banned/${encodeURIComponent(uid)}`,env,"PUT",banned?true:null);
-  const accessToken=await getGoogleAccessToken(env),sa=JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
-  const response=await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${sa.project_id}/accounts:update`,{method:"POST",headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json"},body:JSON.stringify({localId:uid,disableUser:banned})});
-  if(!response.ok)throw new Error("Hesabın ban durumu değiştirilemedi.");
+ if(action==="mute"||action==="ban"){
+  const durationMs=Number(body.durationMs),reason=String(body.reason||"").trim().slice(0,300);
+  if(!reason)return json({error:"İşlem sebebini yaz."},400);
+  if(!Number.isSafeInteger(durationMs)||durationMs<60000||durationMs>315360000000)return json({error:"Süre geçersiz. En az 1 dakika, en fazla 10 yıl."},400);
+  const record={reason,by:actor.uid,createdAt:Date.now(),until:Date.now()+durationMs,durationMs};
+  await dbRequest(`${action==="mute"?"muted":"banned"}/${encodeURIComponent(uid)}`,env,"PUT",record);
+ }else if(action==="unmute"||action==="unban"){
+  await dbRequest(`${action==="unmute"?"muted":"banned"}/${encodeURIComponent(uid)}`,env,"DELETE");
  }else return json({error:"Bilinmeyen moderatör işlemi."},400);
- return json({success:true,actor:actor.uid});
+ return json({success:true,actor:actor.uid,action});
 }
-
 async function dbRequest(path, env, method = "GET", value) {
   const accessToken = await getGoogleAccessToken(env);
   const dbUrl = new URL(`${DATABASE_URL}/${path}.json`);
@@ -393,6 +409,7 @@ export default {
       let response;
       if (url.pathname === "/admin-login") response = await handleAdminLogin(request, env);
       else if (url.pathname === "/chat/send" && request.method === "POST") response = await handleChatSend(request, env);
+      else if (url.pathname === "/chat/profile" && request.method === "POST") response = await handleChatProfile(request, env);
       else if (url.pathname === "/mod/chat-action" && request.method === "POST") response = await handleModeratorApi(request, env);
       else if (url.pathname.startsWith("/admin/")) response = await handleAdminApi(request, env, url.pathname);
       else if (url.pathname === "/send-code") response = await handleSendCode(request, env);
