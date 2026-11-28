@@ -178,6 +178,7 @@
 <script type="module">
   import { registerWithEmail, loginWithEmail, resetPassword, verifyEmailCode, resendVerificationCode } from './js/auth.js';
   const $ = id => document.getElementById(id);
+  const rememberRow=document.createElement('label');rememberRow.style.cssText='display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0';const rememberBox=document.createElement('input');rememberBox.type='checkbox';rememberBox.id='rememberPlayer';rememberBox.style.width='auto';rememberRow.append(rememberBox,document.createTextNode('Beni Hatırla'));$('loginForm').insertBefore(rememberRow,$('loginForm').querySelector('.auth-submit'));
   let mode = 'login';
   function setMode(next) {
     mode = next;
