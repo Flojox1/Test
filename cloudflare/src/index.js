@@ -223,21 +223,6 @@ async function requireModerator(request,env){
  return user;
 }
 function restrictionActive(record){if(record===true)return true;if(!record||typeof record!=="object")return false;return !Number.isFinite(Number(record.until))||Number(record.until)>Date.now();}
-async function handleChatProfile(request,env){
- const token=request.headers.get("Authorization")?.replace(/^Bearer\\s+/i,"");if(!token)return json({error:"Oturum gerekli."},401);
- const viewer=await verifyFirebaseToken(token,env);if(!viewer.emailVerified)return json({error:"Doğrulanmış hesap gerekli."},403);
- const body=await request.json().catch(()=>({}));let uid=String(body.uid||"").trim(),record=null;
- if(uid)record=await dbRequest(`users/${encodeURIComponent(uid)}`,env);
- else{
-  const wanted=String(body.name||"").trim().toLocaleLowerCase("tr-TR");
-  if(!wanted)return json({error:"Oyuncu bulunamadı."},400);
-  const users=await dbRequest("users",env)||{};
-  const match=Object.entries(users).find(([,u])=>String(u?.profile?.name||u?.gameSave?.playerName||"").trim().toLocaleLowerCase("tr-TR")===wanted);
-  if(match){uid=match[0];record=match[1];}
- }
- if(!uid||!record)return json({error:"Oyuncu profili bulunamadı. Eski mesajın sahibi eşleştirilemedi."},404);
- return json({success:true,uid,profile:{name:String(record.profile?.name||record.gameSave?.playerName||"Oyuncu"),avatarDataUrl:String(record.profile?.avatarDataUrl||"")},game:{money:Number(record.gameSave?.money||0),day:Number(record.gameSave?.day||1)}});
-}
 async function handleChatSend(request,env){
  const token=request.headers.get("Authorization")?.replace(/^Bearer\s+/i,"");if(!token)return json({error:"Oturum gerekli."},401);
  const user=await verifyFirebaseToken(token,env),body=await request.json().catch(()=>({}));
@@ -409,7 +394,6 @@ export default {
       let response;
       if (url.pathname === "/admin-login") response = await handleAdminLogin(request, env);
       else if (url.pathname === "/chat/send" && request.method === "POST") response = await handleChatSend(request, env);
-      else if (url.pathname === "/chat/profile" && request.method === "POST") response = await handleChatProfile(request, env);
       else if (url.pathname === "/mod/chat-action" && request.method === "POST") response = await handleModeratorApi(request, env);
       else if (url.pathname.startsWith("/admin/")) response = await handleAdminApi(request, env, url.pathname);
       else if (url.pathname === "/send-code") response = await handleSendCode(request, env);
