@@ -10,6 +10,7 @@ function parseAdminMoney(input){
 import { getFirebaseApp, getFirebaseAuth } from './firebase.js';
 const WORKER='https://email.akar4dogukan.workers.dev';
 const $=id=>document.getElementById(id);
+const rememberRow=document.createElement('label');rememberRow.style.cssText='display:flex;align-items:center;gap:8px';const rememberBox=document.createElement('input');rememberBox.type='checkbox';rememberBox.id='rememberAdmin';rememberBox.style.width='auto';rememberRow.append(rememberBox,document.createTextNode('Beni Hatırla'));$('adminLogin').insertBefore(rememberRow,$('adminLogin').querySelector('button[type=submit]'));
 let dbMod=null, chatEnabled=true, playersCache=[];
 async function auth(){return getFirebaseAuth();}
 async function api(path,body){
