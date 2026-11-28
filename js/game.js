@@ -25,7 +25,7 @@ import { START_PLOT, getProvince, plotPrice } from './plots.js';
 import { initChat } from './chat.js';
 import { getFirebaseApp } from './firebase.js';
 import { createCharacter } from './empire.js';
-import { openShelterPage, advanceShelterGrowth, leaveShelterPage } from './empire-business.js';
+import { openShelterPage, openShelterStaffPage, advanceShelterGrowth, leaveShelterPage } from './empire-business.js';
 
 let activeTab = 'uretim';
 let logicInterval = null;
@@ -1537,6 +1537,7 @@ export function setupEvents() {
       renderUretim();
     }
     else if (a === 'openShelter') openShelterPage(parseInt(btn.dataset.container));
+    else if (a === 'openShelterStaff') openShelterStaffPage(parseInt(btn.dataset.container));
     else if (a === 'exitShelter') {
       leaveShelterPage();
       uretimView = 'container';
