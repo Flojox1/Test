@@ -141,9 +141,9 @@
       </div>
       <form class="auth-form" id="loginForm">
         <label for="loginEmail">Gmail / E-posta</label>
-        <input id="loginEmail" type="email" autocomplete="email" placeholder="ornek@gmail.com" required maxlength="254" />
+        <input id="loginEmail" name="email" type="email" autocomplete="username" placeholder="ornek@gmail.com" required maxlength="254" />
         <label for="loginPassword">Şifre</label>
-        <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Şifren" required minlength="6" />
+        <input id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="Şifren" required minlength="6" />
         <button class="auth-submit" type="submit">OYUNA GİR ›</button>
         <button class="auth-help" id="forgotPassword" type="button">Şifremi unuttum</button>
       </form>
@@ -248,7 +248,7 @@
     if($('rememberPlayer').checked)localStorage.setItem('florod.rememberedEmail',email);else localStorage.removeItem('florod.rememberedEmail');
     busy(form,true);
     try {
-      await loginWithEmail(email,password);
+      await loginWithEmail(email,password,$('rememberPlayer').checked);
       $('fadeOut').classList.add('on');
       setTimeout(()=>{window.location.href='game.html';},350);
     } catch(err) {

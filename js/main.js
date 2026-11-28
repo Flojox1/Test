@@ -18,7 +18,7 @@ function choosePlayerName() {
   return new Promise(resolve => {
     const onSubmit = event => {
       event.preventDefault();
-      const name = input.value.trim().replace(/\\s+/g, ' ');
+      const name = input.value.trim().replace(/\s+/g, ' ');
       if (name.length < 2 || name.length > 20) {
         error.textContent = 'Kullanıcı adı 2-20 karakter arasında olmalı.';
         return;
@@ -68,7 +68,7 @@ try {
     };
     avatarFile.addEventListener('change',async()=>{profileEditStatus.textContent='';profileEditStatus.classList.remove('error');pendingAvatarData=null;const file=avatarFile.files?.[0];if(!file)return;try{pendingAvatarData=await resizeAvatar(file);renderAvatar(pendingAvatarData);}catch(error){profileEditStatus.textContent=error.message;profileEditStatus.classList.add('error');avatarFile.value='';}});
     profileEditForm.addEventListener('submit',async event=>{
-      event.preventDefault();const name=editPlayerName.value.trim().replace(/\\s+/g,' ');
+      event.preventDefault();const name=editPlayerName.value.trim().replace(/\s+/g,' ');
       if(name.length<2||name.length>20){profileEditStatus.textContent='Oyuncu adı 2-20 karakter arasında olmalı.';profileEditStatus.classList.add('error');return;}
       const button=profileEditForm.querySelector('button[type=submit]');button.disabled=true;profileEditStatus.classList.remove('error');profileEditStatus.textContent='Kaydediliyor...';
       try{const changes={name};if(pendingAvatarData)changes.avatarDataUrl=pendingAvatarData;await update(profileRef,changes);profile={...profile,...changes};profileNameEl.textContent=name;renderAvatar(profile.avatarDataUrl||'');pendingAvatarData=null;avatarFile.value='';profileEditStatus.textContent='Profilin güncellendi.';window.dispatchEvent(new CustomEvent('florod-profile-updated',{detail:{name,avatarDataUrl:profile.avatarDataUrl||''}}));}

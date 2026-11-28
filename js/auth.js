@@ -49,10 +49,11 @@ export async function resendVerificationCode() {
   return callWorker('send-code');
 }
 
-export async function loginWithEmail(email, password) {
+export async function loginWithEmail(email, password, remember = true) {
   const auth = await getFirebaseAuth();
-  const { signInWithEmailAndPassword, reload } =
+  const { signInWithEmailAndPassword, reload, setPersistence, browserLocalPersistence, browserSessionPersistence } =
     await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js');
+  await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
   const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
   await reload(credential.user);
   if (!credential.user.emailVerified) {
