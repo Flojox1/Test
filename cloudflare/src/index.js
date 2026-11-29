@@ -351,6 +351,23 @@ async function handleGameApi(request, env, pathname) {
     ).length;
     return json({ count });
   }
+  if (pathname === "/game/leaderboard-sync" && request.method === "POST") {
+    const [save, profile] = await Promise.all([
+      dbRequest(`users/${encodeURIComponent(user.uid)}/gameSave`, env),
+      dbRequest(`users/${encodeURIComponent(user.uid)}/profile`, env)
+    ]);
+    if (!save || save.schemaVersion !== 2 || !Number.isFinite(Number(save.money))) {
+      return json({ error: "Geçerli oyun kaydı bulunamadı." }, 409);
+    }
+    const entry = {
+      uid: user.uid,
+      name: String(profile?.name || save.playerName || "İsimsiz oyuncu").trim().slice(0, 20) || "İsimsiz oyuncu",
+      money: Number(save.money),
+      updatedAt: Date.now()
+    };
+    await dbRequest(`publicLeaderboard/${encodeURIComponent(user.uid)}`, env, "PUT", entry);
+    return json({ success: true });
+  }
   if (pathname === "/game/leaderboard" && request.method === "GET") {
     const users = await dbRequest("users", env) || {};
     const players = Object.entries(users)
