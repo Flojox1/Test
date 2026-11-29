@@ -195,12 +195,10 @@ export async function initChat() {
         const targetUid=String(uid||'').trim();
         let profile={},game={};
         if(targetUid){
-          const paths=['profile/name','profile/avatarDataUrl','gameSave/money'];
-          const results=await Promise.allSettled(paths.map(path=>get(ref(db,`users/${targetUid}/${path}`))));
-          const values=results.map(result=>result.status==='fulfilled'?result.value.val():null);
-          if(results.some(result=>result.status==='rejected')) console.warn('Oyuncu profilinin bazı alanları Firebase kuralları nedeniyle okunamadı.');
-          profile={name:values[0]||'',avatarDataUrl:values[1]||''};
-          game={money:values[2]||0};
+          const snapshot=await get(ref(db,`publicLeaderboard/${targetUid}`));
+          const publicProfile=snapshot.val()||{};
+          profile={name:publicProfile.name||fallbackName||'',avatarDataUrl:publicProfile.avatarDataUrl||''};
+          game={money:publicProfile.money||0};
         }
         loading.remove();
         const avatar=document.createElement('img');avatar.className='chat-player-avatar';avatar.alt='Profil fotoğrafı';avatar.src=profile.avatarDataUrl||'';if(!profile.avatarDataUrl)avatar.style.display='none';
