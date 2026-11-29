@@ -29,6 +29,7 @@ function freshDemand() {
 function makeFreshState() {
   return {
     schemaVersion: 2,
+    tutorial: { active: true, completed: false, step: 0 },
     money: START_MONEY,
     empire: createEmpireState(),
     day: 1,
