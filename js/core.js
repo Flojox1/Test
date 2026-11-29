@@ -267,7 +267,9 @@ export async function load(uid, timeSettings = {}) {
     // Yalnızca güncel kayıt şemasına sahip bulut kaydı yüklenir.
     applySave(cloudSave);
     activeSaveUid = uid;
-  } else if (cloudSave && cloudSave.schemaVersion === 0 && Number(cloudSave.resetAt) === activeSaveResetAt) {
+  } else if (cloudSave && cloudSave.schemaVersion === 0 && Number.isFinite(Number(cloudSave.resetAt)) && Number(cloudSave.resetAt) >= activeSaveResetAt) {
+    // A reset may land between reading gameResetAt and gameSave; trust the atomic reset marker.
+    activeSaveResetAt = Number(cloudSave.resetAt);
     Object.keys(state).forEach(k => delete state[k]);
     Object.assign(state, makeFreshState());
     refreshMasterPool();
