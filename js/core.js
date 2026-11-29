@@ -83,6 +83,8 @@ function applySave(parsed) {
 // (aksi halde kayıttan hemen sonra yapılan harcama/maaş geri alınabiliyordu).
 const recentWrittenMoney = [];
 const MONEY_ECHO_TTL_MS = 10000;
+let lastLeaderboardSyncAt = 0;
+let lastLeaderboardSyncMoney = null;
 function pruneRecentMoney() {
   const cutoff = Date.now() - MONEY_ECHO_TTL_MS;
   while (recentWrittenMoney.length && recentWrittenMoney[0].at < cutoff) recentWrittenMoney.shift();
@@ -130,6 +132,19 @@ async function writeCloudSave() {
     return;
   }
   if (!result.committed) throw new Error('Bulut kaydı başka bir işlemle çakıştı; tekrar kaydedilecek.');
+  // Public leaderboard is a minimal projection; never expose private gameSave/profile records.
+  if (lastLeaderboardSyncMoney !== Number(state.money) || Date.now() - lastLeaderboardSyncAt >= 60000) {
+    try {
+      const syncResponse = await fetch('https://email.akar4dogukan.workers.dev/game/leaderboard-sync', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
+      });
+      if (syncResponse.ok) {
+        lastLeaderboardSyncAt = Date.now();
+        lastLeaderboardSyncMoney = Number(state.money);
+      } else console.warn('Liderlik verisi güncellenemedi:', syncResponse.status);
+    } catch (error) { console.warn('Liderlik verisi güncellenemedi:', error); }
+  }
 }
 export function save() {
   // Oyun kayıtları yalnızca Firebase hesabında tutulur.
