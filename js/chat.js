@@ -66,10 +66,12 @@ function addMessage(msg, isSelf, messageId) {
   head.className = 'msg-head';
   if(msg.system !== true){
     const avatar = document.createElement('span');
-    avatar.className = 'msg-avatar-fallback';
+    avatar.className = 'msg-avatar-fallback chat-profile-link';
     avatar.textContent = '👤';
-    avatar.setAttribute('aria-hidden','true');
-    if(senderUid) avatar.dataset.uid=senderUid;
+    avatar.setAttribute('role','button');
+    avatar.tabIndex = 0;
+    avatar.setAttribute('aria-label','Oyuncu profilini aç');
+    if(senderUid){avatar.dataset.uid=senderUid;avatar.dataset.profileUid=senderUid;avatar.dataset.profileName=msg.name||'';}
     head.append(avatar,who);
   } else head.appendChild(who);
   const body = document.createElement('div');
@@ -191,20 +193,19 @@ export async function initChat() {
       popup.addEventListener('click',ev=>{if(ev.target===popup)closePlayerPopup();});document.body.appendChild(popup);
       try{
         const targetUid=String(uid||'').trim();
-        let profile={},game={},profileLoaded=false;
+        let profile={},game={};
         if(targetUid){
-          try{
-            const paths=['profile/name','profile/avatarDataUrl','gameSave/money','gameSave/day'];
-            const snapshots=await Promise.all(paths.map(path=>get(ref(db,`users/${targetUid}/${path}`))));
-            profile={name:snapshots[0].val()||'',avatarDataUrl:snapshots[1].val()||''};
-            game={money:snapshots[2].val()||0,day:snapshots[3].val()||1};
-            profileLoaded=snapshots.some(snapshot=>snapshot.exists());
-          }catch(error){console.warn('Oyuncu profilinin herkese açık alanları Firebase üzerinden okunamadı:',error);}
+          const paths=['profile/name','profile/avatarDataUrl','gameSave/money'];
+          const results=await Promise.allSettled(paths.map(path=>get(ref(db,`users/${targetUid}/${path}`))));
+          const values=results.map(result=>result.status==='fulfilled'?result.value.val():null);
+          if(results.some(result=>result.status==='rejected')) console.warn('Oyuncu profilinin bazı alanları Firebase kuralları nedeniyle okunamadı.');
+          profile={name:values[0]||'',avatarDataUrl:values[1]||''};
+          game={money:values[2]||0};
         }
         loading.remove();
-        const avatar=document.createElement('img');avatar.className='chat-player-avatar';avatar.alt='Profil fotoğrafı';avatar.src=profile.avatarDataUrl||'';if(!avatar.src)avatar.style.display='none';
+        const avatar=document.createElement('img');avatar.className='chat-player-avatar';avatar.alt='Profil fotoğrafı';avatar.src=profile.avatarDataUrl||'';if(!profile.avatarDataUrl)avatar.style.display='none';
         const name=document.createElement('h3');name.textContent=profile.name||fallbackName||'Oyuncu';
-        const stats=document.createElement('div');stats.className='chat-player-stats';stats.textContent='Para: ₺'+Number(game.money||0).toLocaleString('tr-TR')+' · Oyun günü: '+Number(game.day||1);
+        const stats=document.createElement('div');stats.className='chat-player-stats';stats.textContent='Para: ₺'+Number(game.money||0).toLocaleString('tr-TR');
         card.append(avatar,name,stats);
         let targetIsMod=true;
         if(isModerator&&targetUid&&targetUid!==myUid&&targetUid!=='florod-admin'){
@@ -232,7 +233,7 @@ export async function initChat() {
         }
       }catch(err){loading.textContent=err.message||'Profil yüklenemedi.';console.warn('Profil yüklenemedi',err);}
     }
-    chatMessages.addEventListener('click',event=>{const who=event.target.closest('.chat-profile-link');if(who)showPlayerProfile(who.dataset.profileUid||'',who.dataset.profileName||who.textContent);});
+    chatMessages.addEventListener('click',event=>{const who=event.target.closest('.chat-profile-link');if(who)showPlayerProfile(who.dataset.profileUid||who.dataset.uid||'',who.dataset.profileName||who.textContent);});
     chatMessages.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&event.target.matches('.chat-profile-link')){event.preventDefault();event.target.click();}});
     const popupStyle=document.createElement('style');popupStyle.textContent=`.chat-profile-link{cursor:pointer;text-decoration:underline;text-decoration-color:#8a8f7a;text-underline-offset:2px}.chat-profile-link:hover{color:#e8c56a}.chat-player-popup{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.78);display:grid;place-items:center;padding:16px}.chat-player-card{position:relative;width:min(100%,360px);max-height:85dvh;overflow:auto;background:#121610;border:1px solid #48513c;border-radius:14px;padding:22px;color:#e6e8df;text-align:center;box-shadow:0 20px 70px #000}.chat-player-close{position:absolute;right:10px;top:8px;background:none;border:0;color:#ddd;font-size:28px}.chat-player-avatar{width:92px;height:92px;object-fit:cover;border-radius:50%;border:2px solid #8bc34a;margin:8px auto 12px}.chat-player-card h3{font-size:1.15rem;margin:6px}.chat-player-stats{font-size:.8rem;color:#d6c8a0;margin:12px 0}.chat-player-mod-controls{display:flex;gap:8px;margin-top:16px}.chat-player-mod-controls button,.chat-mod-form button{flex:1;padding:10px;border:1px solid #65734f;border-radius:8px;background:#314427;color:#fff}.chat-player-mod-controls .danger{background:#582525;border-color:#a44}.chat-mod-form{display:grid;gap:9px;margin-top:14px;text-align:left}.chat-mod-form input{width:100%;padding:12px;border-radius:7px;border:1px solid #49513f;background:#080b07;color:#fff;font-size:16px}.chat-mod-form b{font-size:.85rem}`;document.head.appendChild(popupStyle);
 
