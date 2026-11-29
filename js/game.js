@@ -380,6 +380,10 @@ export function nextPhase(b) {
 
 /* ---------- PARTİ ---------- */
 export function createBatch(method, containerId, mushroomType) {
+  if (state.tutorial?.active === true && Number(state.tutorial.step) === 10 && method !== 'hot') {
+    alert('Tutorial sırasında yalnızca Sıcak Su pastörizasyonunu seçebilirsin.');
+    return;
+  }
   if (!hasMaterialsForType(mushroomType)) { alert('Seçilen mantar için malzeme eksik.'); return; }
   
   let cont = containerId != null ? state.containers.find(c => c.id === containerId) : findContainerWithSpace();
@@ -412,15 +416,8 @@ export function createBatch(method, containerId, mushroomType) {
   closeModal();
   render();
   save();
-  // İlk eğitim yalnızca sıcak su pastörizasyonuyla ilk partiyi başlatınca tamamlanır.
-  if (state.tutorial?.active === true && Number(state.tutorial.step) === 10) {
-    if (method !== 'hot') {
-      state.batches = state.batches.filter(batch => batch.id !== b.id);
-      state.money += m.cost;
-      return;
-    }
-    tutorialFinish();
-  }
+  // İlk eğitim, sıcak su pastörizasyonuyla parti oluşturulduğu anda tamamlanır.
+  if (state.tutorial?.active === true && Number(state.tutorial.step) === 10 && method === 'hot') tutorialFinish();
 }
 
 export function inoculate(id, silent) {
