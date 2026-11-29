@@ -42,5 +42,5 @@ Siteyi yenile. Sohbet panelinde durum "Bağlı" görünmeli. İki farklı taray�
 
 ## Güvenlik notları
 - Firebase Web API anahtarı istemci tarafında bulunur; tek başına veritabanı erişim izni vermez. Güvenliği Authentication ve Realtime Database Rules sağlar.
-- Anonim giriş spam'i tek başına engellemez. Herkese açık yayında Firebase App Check, hız sınırı ve moderasyon ekle.
+- Sohbet mesajları Cloudflare Worker üzerinden yazılır; doğrulanmış hesap, ban, susturma ve moderatör kontrolleri sunucuda uygulanır. Herkese açık yayında Firebase App Check ve ek hız sınırı da önerilir.
 - Sohbet istemcisi Firebase SDK'sını CDN üzerinden yükler; npm kurulumu gerekmez.
