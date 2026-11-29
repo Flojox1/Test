@@ -224,18 +224,26 @@ async function requireModerator(request,env){
 }
 function restrictionActive(record){if(record===true)return true;if(!record||typeof record!=="object")return false;return !Number.isFinite(Number(record.until))||Number(record.until)>Date.now();}
 async function handleChatSend(request,env){
- const token=request.headers.get("Authorization")?.replace(/^Bearer\s+/i,"");if(!token)return json({error:"Oturum gerekli."},401);
+ const token=request.headers.get("Authorization")?.replace(/^Bearer\\s+/i,"");if(!token)return json({error:"Oturum gerekli."},401);
  const user=await verifyFirebaseToken(token,env),body=await request.json().catch(()=>({}));
- if(!user.emailVerified)return json({error:"Doğrulanmış hesap gerekli."},403);
- const text=String(body.text||"").trim().slice(0,200);
- // İsim istemciden alınmaz: başkasının adıyla yazılmasını önlemek için sunucuda profilden okunur.
- const profileName=await dbRequest(`users/${encodeURIComponent(user.uid)}/profile/name`,env);
+ const isMod=user.uid===ADMIN_UID||(await dbRequest("moderators/"+encodeURIComponent(user.uid),env))===true;
+ if(!user.emailVerified&&!isMod)return json({error:"Doğrulanmış hesap gerekli."},403);
+ const text=String(body.text||"").trim().slice(0,200);if(!text)return json({error:"Mesaj boş olamaz."},400);
+ const [profileName,chatSetting,banned,muted]=await Promise.all([
+  dbRequest("users/"+encodeURIComponent(user.uid)+"/profile/name",env),
+  isMod?Promise.resolve(true):dbRequest("settings/chatEnabled",env),
+  isMod?Promise.resolve(null):dbRequest("banned/"+encodeURIComponent(user.uid),env),
+  isMod?Promise.resolve(null):dbRequest("muted/"+encodeURIComponent(user.uid),env)
+ ]);
  const name=typeof profileName==="string"?profileName.trim().slice(0,40):"";
  if(!name)return json({error:"Oyuncu adın bulunamadı. Profilini kontrol et."},400);
- if(!text)return json({error:"Mesaj boş olamaz."},400);
- const isMod=user.uid===ADMIN_UID||(await dbRequest(`moderators/${encodeURIComponent(user.uid)}`,env))===true;
- if(!isMod&&(await dbRequest("settings/chatEnabled",env))===false)return json({error:"Sohbet moderatör tarafından kapatıldı."},403);
- for(const kind of ["banned","muted"]){const path=`${kind}/${encodeURIComponent(user.uid)}`,record=await dbRequest(path,env);if(!isMod&&restrictionActive(record)){if(record!==true&&Number(record.until)<=Date.now())await dbRequest(path,env,"DELETE");else return json({error:(kind==="banned"?"Sohbetten banlandın. ":"Sohbette susturuldun. ")+String(record.reason||"")},403);}}
+ if(!isMod&&chatSetting===false)return json({error:"Sohbet moderatör tarafından kapatıldı."},403);
+ for(const [kind,record] of [["banned",banned],["muted",muted]]){
+  if(!isMod&&restrictionActive(record)){
+   if(record!==true&&Number(record.until)<=Date.now())await dbRequest(kind+"/"+encodeURIComponent(user.uid),env,"DELETE");
+   else return json({error:(kind==="banned"?"Sohbetten banlandın. ":"Sohbette susturuldun. ")+String(record.reason||"")},403);
+  }
+ }
  const result=await dbRequest("chat",env,"POST",{uid:user.uid,name,text,ts:Date.now(),isMod});return json({success:true,id:result?.name||null});
 }
 async function handleModeratorApi(request,env){
@@ -243,7 +251,7 @@ async function handleModeratorApi(request,env){
  const actor=await verifyFirebaseToken(token,env),body=await request.json().catch(()=>({})),action=String(body.action||""),uid=String(body.uid||"");
  const actorIsMod=actor.uid===ADMIN_UID||(await dbRequest(`moderators/${encodeURIComponent(actor.uid)}`,env))===true;
  // Return only the authenticated player's own active mute record; never expose other players' records here.
- if(action==="status"){const [chatSetting,ownMute]=await Promise.all([dbRequest("settings/chatEnabled",env),actorIsMod?Promise.resolve(null):dbRequest(`muted/${encodeURIComponent(actor.uid)}`,env)]);const activeMute=restrictionActive(ownMute)?ownMute:null;if(!actorIsMod){if(activeMute)await dbRequest(`users/${encodeURIComponent(actor.uid)}/chatRestriction`,env,"PUT",activeMute);else await dbRequest(`users/${encodeURIComponent(actor.uid)}/chatRestriction`,env,"DELETE");}return json({success:true,isModerator:actorIsMod,chatEnabled:chatSetting!==false,mute:activeMute});}
+ if(action==="status"){const [chatSetting,ownMute,ownBan]=await Promise.all([dbRequest("settings/chatEnabled",env),actorIsMod?Promise.resolve(null):dbRequest("muted/"+encodeURIComponent(actor.uid),env),actorIsMod?Promise.resolve(null):dbRequest("banned/"+encodeURIComponent(actor.uid),env)]);const activeMute=restrictionActive(ownMute)?ownMute:null,activeBan=restrictionActive(ownBan);if(!actorIsMod){if(activeMute)await dbRequest("users/"+encodeURIComponent(actor.uid)+"/chatRestriction",env,"PUT",activeMute);else await dbRequest("users/"+encodeURIComponent(actor.uid)+"/chatRestriction",env,"DELETE");await dbRequest("users/"+encodeURIComponent(actor.uid)+"/chatBan",env,activeBan?"PUT":"DELETE",activeBan?true:undefined);}return json({success:true,isModerator:actorIsMod,chatEnabled:chatSetting!==false,mute:activeMute,banned:activeBan});}
  if(!actorIsMod)return json({error:"Moderatör yetkisi gerekli."},403);
  if(action==="target-restrictions"){
   if(!uid)return json({error:"Oyuncu kimliği gerekli."},400);
@@ -265,7 +273,7 @@ async function handleModeratorApi(request,env){
   if(!reason)return json({error:"İşlem sebebini yaz."},400);
   if(!Number.isSafeInteger(durationMs)||durationMs<60000||durationMs>315360000000)return json({error:"Süre geçersiz. En az 1 dakika, en fazla 10 yıl."},400);
   const record={reason,by:actor.uid,createdAt:Date.now(),until:Date.now()+durationMs,durationMs};
-  await dbRequest(`${action==="mute"?"muted":"banned"}/${encodeURIComponent(uid)}`,env,"PUT",record);if(action==="mute"){await dbRequest(`users/${encodeURIComponent(uid)}/chatRestriction`,env,"PUT",record);
+  await dbRequest(`${action==="mute"?"muted":"banned"}/${encodeURIComponent(uid)}`,env,"PUT",record);if(action==="ban")await dbRequest("users/"+encodeURIComponent(uid)+"/chatBan",env,"PUT",true);if(action==="mute"){await dbRequest(`users/${encodeURIComponent(uid)}/chatRestriction`,env,"PUT",record);
    const [actorProfile,targetProfile]=await Promise.all([dbRequest(`users/${encodeURIComponent(actor.uid)}/profile`,env),dbRequest(`users/${encodeURIComponent(uid)}/profile`,env)]);
    const actorName=String(actorProfile?.name||"Bir moderatör").slice(0,40),targetName=String(targetProfile?.name||"Bir oyuncu").slice(0,40);
    const minutes=Math.ceil(durationMs/60000),days=Math.floor(minutes/1440),hours=Math.floor((minutes%1440)/60),mins=minutes%60;
@@ -273,7 +281,7 @@ async function handleModeratorApi(request,env){
    await dbRequest("chat",env,"POST",{system:true,name:"⚖️ MODERASYON",text:actorName+", "+targetName+" adlı oyuncuyu susturdu. Sebep: "+reason+" · Süre: "+durationLabel,ts:Date.now(),moderation:{type:"mute",by:actor.uid,target:uid,reason,durationMs,until:record.until}});
   }
  }else if(action==="unmute"||action==="unban"){
-  await dbRequest(`${action==="unmute"?"muted":"banned"}/${encodeURIComponent(uid)}`,env,"DELETE");if(action==="unmute")await dbRequest(`users/${encodeURIComponent(uid)}/chatRestriction`,env,"DELETE");
+  await dbRequest(`${action==="unmute"?"muted":"banned"}/${encodeURIComponent(uid)}`,env,"DELETE");if(action==="unmute")await dbRequest(`users/${encodeURIComponent(uid)}/chatRestriction`,env,"DELETE");if(action==="unban")await dbRequest("users/"+encodeURIComponent(uid)+"/chatBan",env,"DELETE");
  }else return json({error:"Bilinmeyen moderatör işlemi."},400);
  return json({success:true,actor:actor.uid,action});
 }
@@ -302,13 +310,14 @@ async function handleGameApi(request, env, pathname) {
   const user = await verifyFirebaseToken(idToken, env);
   if (!user.emailVerified) return json({ error: "Doğrulanmış hesap gerekli." }, 403);
   if (pathname === "/game/time-settings" && request.method === "GET") {
-    const [stored, moderatorRecord] = await Promise.all([
-      dbRequest("settings/gameTime", env),
-      dbRequest(`moderators/${encodeURIComponent(user.uid)}`, env)
-    ]);
-    const isModerator = user.uid === ADMIN_UID || moderatorRecord === true;
+    const stored = await dbRequest("settings/gameTime", env);
     const speed = [1, 2, 5, 10].includes(Number(stored?.speed)) ? Number(stored.speed) : 1;
-    return json({ speed, paused: stored?.paused === true, updatedAt: Number(stored?.updatedAt) || 0, isModerator });
+    const result = { speed, paused: stored?.paused === true, updatedAt: Number(stored?.updatedAt) || 0 };
+    if (new URL(request.url).searchParams.get("role") === "1") {
+      const moderatorRecord = await dbRequest("moderators/" + encodeURIComponent(user.uid), env);
+      result.isModerator = user.uid === ADMIN_UID || moderatorRecord === true;
+    }
+    return json(result);
   }
   if (pathname === "/game/time-settings" && request.method === "POST") {
     let moderator;
@@ -335,7 +344,7 @@ async function handleGameApi(request, env, pathname) {
   }
   if (pathname === "/game/online" && request.method === "GET") {
     const presence = await dbRequest("presence", env) || {};
-    const cutoff = Date.now() - 75000;
+    const cutoff = Date.now() - 240000;
     const count = Object.values(presence).filter(sessions =>
       sessions && typeof sessions === "object" &&
       Object.values(sessions).some(session => Number(session?.lastSeen || 0) >= cutoff)
@@ -446,7 +455,8 @@ async function handleAdminApi(request, env, pathname) {
       await Promise.all(Object.entries(messages).filter(([,msg])=>msg?.uid===uid).map(([id])=>dbRequest(`chat/${encodeURIComponent(id)}`,env,"DELETE")));
     } else if (body.action === "addMoney") {
       const savePath = `users/${encodeURIComponent(uid)}/gameSave`;
-      const save = await dbRequest(savePath, env) || {};
+      const save = await dbRequest(savePath, env);
+      if (!save || save.schemaVersion !== 2 || !Number.isFinite(Number(save.money))) return json({ error: "Oyuncunun henüz geçerli bir oyun kaydı yok. Önce oyuna giriş yapıp kaydını oluşturmalı." }, 409);
       const amount = Number(body.amount);
       if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1000000000000000) return json({ error: "Para miktarı geçersiz veya izin verilen sınırı aşıyor." }, 400);
       const newMoney = Math.max(0, Number(save.money) || 0) + amount;
@@ -470,7 +480,8 @@ async function handleAdminApi(request, env, pathname) {
       await dbRequest(`users/${encodeURIComponent(uid)}`, env, "PATCH", { gameSave: null, gameResetAt: Date.now() });
     } else if (body.action === "ban" || body.action === "unban") {
       const banned = body.action === "ban";
-      await dbRequest(`banned/${encodeURIComponent(uid)}`, env, "PUT", banned ? true : null);
+      await dbRequest(`banned/${encodeURIComponent(uid)}`, env, banned ? "PUT" : "DELETE", banned ? true : undefined);
+      await dbRequest("users/"+encodeURIComponent(uid)+"/chatBan", env, banned ? "PUT" : "DELETE", banned ? true : undefined);
       const accessToken = await getGoogleAccessToken(env);
       const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
       const response = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${sa.project_id}/accounts:update`, {
@@ -501,10 +512,6 @@ async function handleAdminApi(request, env, pathname) {
 }
 
 export default {
-  async scheduled(event, env, ctx) {
-    // Add Cloudflare Cron Trigger: 0 */8 * * * (UTC).
-    ctx.waitUntil(dbRequest('chat', env, 'DELETE'));
-  },
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "*";
     if (request.method === "OPTIONS") return new Response(null, {
