@@ -97,6 +97,9 @@ function ensureShelterLayout(shelter) {
   shelter.installed.rack = shelter.racks.length;
   const savedFans=Math.max(0,Math.floor(Number(shelter.installed.fan)||0));if(savedFans>2){economy().mehmetInventory.fan=(Number(economy().mehmetInventory.fan)||0)+(savedFans-2);shelter.installed.fan=2;save();}else shelter.installed.fan=savedFans;
   shelter.installed.workbench = Math.min(1, Math.max(0, Number(shelter.installed.workbench) || 0));
+  shelter.installed.chimney = Math.min(1,Math.max(0,Number(shelter.installed.chimney)||0));
+  if(!Array.isArray(shelter.distillationRacks))shelter.distillationRacks=[];
+  shelter.distillationRacks=shelter.distillationRacks.slice(0,2).map((r,i)=>({id:Number(r?.id)||i+1,slots:Array.from({length:4},(_,j)=>{const m=Array.isArray(r?.slots)?r.slots[j]:null;return m&&typeof m==='object'?{id:String(m.id||('still-'+i+'-'+j)),autoBuyChemical:m.autoBuyChemical===true,nextTick:Number.isFinite(Number(m.nextTick))?Number(m.nextTick):null}:null;})}));
   return shelter;
 }
 
@@ -137,7 +140,7 @@ function renderShelterPage(containerId) {
   const processing=e.leafProcessing||{remainingKg:0};
   const prep=installed.workbench>0?`<div class="container-card shelter-materials"><h3>🛠️ Hazırlık Masası</h3><p>Sihirli Yaprak: ${Number(e.sihirliYaprakKg).toFixed(2)} kg · Sihirli Toz: ${Number(e.sihirliTozKg).toFixed(2)} kg</p><p class="hint">1 kg yaprak = 0,4 kg toz. Her oyun gününde en fazla 1 kg işlenir.</p><p class="hint">${Number(processing.remainingKg)>0?`İşlem kuyruğunda: ${Number(processing.remainingKg).toFixed(2)} kg yaprak · Sonraki işlem bir sonraki oyun gününde.`:'Şu anda devam eden işlem yok.'}</p><button class="btn btn-green" data-shelter-action="process-leaves" data-container="${containerId}" ${Number(e.sihirliYaprakKg)>=.01?'':'disabled'}>Tüm Yaprakları İşle</button></div>`:'';
   const tuco=e.mehmetSampleDelivered?`<div class="container-card shelter-goto"><h3>Tuco Salamanca</h3><button class="btn btn-green" data-shelter-action="visit-tuco" data-container="${containerId}">Tuco'ya Git →</button></div>`:'';
-  root.innerHTML=`<div class="section-head"><h2>Konteyner #${containerId} · Sığınak</h2><button class="btn btn-ghost" data-action="exitShelter" data-container="${containerId}">← Üretime Dön</button></div><div class="container-card shelter-goto"><h3>Mehmet Reis</h3><p class="hint">Siparişleri tamamladıkça Mehmet Reis'in malzeme kataloğu açılır.</p><button class="btn btn-green" data-shelter-action="visit-mehmet" data-container="${containerId}">Mehmet Reis'e Git →</button></div>${tuco}${prep}<div class="container-card shelter-materials"><h3>Sığınak Ekipmanları</h3>${materialRow('rack',racks.length>=8)}${materialRow('fan')}${materialRow('workbench',installed.workbench>=1)}<p class="hint">Raf: ${racks.length}/8 · Havalandırma: ${fans}/2 · Hazırlık tezgâhı: ${installed.workbench}/1</p>${fans===0?'<p class="shelter-warning">Havalandırma olmadan büyüme başlamaz.</p>':'<p class="shelter-ready">Havalandırma aktif.</p>'}</div><details class="container-card shelter-materials shelter-racks-section"><summary><h3>Yetiştirme Rafları · ${racks.length}/8</h3></summary><div class="shelter-racks-content"><button class="btn btn-green" data-shelter-action="harvest-all" data-container="${containerId}">Tümünü Hasat Et</button>${racks.length?rackHtml:'<p class="hint">Henüz raf yerleştirmedin.</p>'}<button class="btn btn-green shelter-fill-all" data-shelter-action="fill-all" data-container="${containerId}" ${racks.length===0||Number(inventory.botanical)<1?'disabled':''}>Tüm Slotları Doldur</button></div></details>`;
+  root.innerHTML=`<div class="section-head"><h2>Konteyner #${containerId} · Sığınak</h2><button class="btn btn-ghost" data-action="exitShelter" data-container="${containerId}">← Üretime Dön</button></div><div class="container-card shelter-goto"><h3>Mehmet Reis</h3><p class="hint">Siparişleri tamamladıkça Mehmet Reis'in malzeme kataloğu açılır.</p><button class="btn btn-green" data-shelter-action="visit-mehmet" data-container="${containerId}">Mehmet Reis'e Git →</button></div>${tuco}${prep}<div class="container-card shelter-materials"><h3>Sığınak Ekipmanları</h3>${materialRow('rack',racks.length>=8)}${materialRow('fan')}${materialRow('workbench',installed.workbench>=1)}<p class="hint">Raf: ${racks.length}/8 · Havalandırma: ${fans}/2 · Hazırlık tezgâhı: ${installed.workbench}/1</p>${fans===0?'<p class="shelter-warning">Havalandırma olmadan büyüme başlamaz.</p>':'<p class="shelter-ready">Havalandırma aktif.</p>'}</div><details class="container-card shelter-materials shelter-racks-section"><summary><h3>Yetiştirme Rafları · ${racks.length}/8</h3></summary><div class="shelter-racks-content"><button class="btn btn-green" data-shelter-action="harvest-all" data-container="${containerId}">Tümünü Hasat Et</button>${racks.length?rackHtml:'<p class="hint">Henüz raf yerleştirmedin.</p>'}<button class="btn btn-green shelter-fill-all" data-shelter-action="fill-all" data-container="${containerId}" ${racks.length===0||Number(inventory.botanical)<1?'disabled':''}>Tüm Slotları Doldur</button></div></details>${distillationHtml(containerId,shelter,e)}`;
 }
 function renderMehmetPage(containerId) {
   activeShelterPageId = Number(containerId);
@@ -195,6 +198,22 @@ function renderMehmetStaffPage(id){activeShelterPageId=Number(id);activeShelterS
 function hireShelterStaff(id,staffId){const d=shelterStaffData(id),i=d.offers.findIndex(p=>String(p.id)===String(staffId));if(i<0){alert('Bu eleman teklifi artık geçerli değil.');return;}const p=d.offers[i];if(!confirm(p.name+' '+p.surname+' ('+p.stars+' yıldız, '+p.loyalty+'% sadakat) işe alınsın mı?'))return;d.hired.push({...p,hirePrice:0,hiredAtDay:Number(state.day||0),nextCheckDay:Number(state.day||0)+90,targetContainerId:null,arrived:false,arrivalDay:null});d.offers.splice(i,1);save();renderMehmetStaffPage(id);}
 function staffTravelDays(plate){const origin=PROVINCES.find(p=>Number(p.plate)===34),dest=PROVINCES.find(p=>Number(p.plate)===Number(plate));if(!origin||!dest)return 1;const px=Math.hypot(Number(origin.cx)-Number(dest.cx),Number(origin.cy)-Number(dest.cy));return Math.max(1,Math.ceil((px*2/90)*1.5));}
 function assignShelterStaff(id,staffId,targetId){const d=shelterStaffData(id),p=d.hired.find(x=>x.id===staffId);if(!p)return;const target=state.containers.find(c=>Number(c.id)===Number(targetId));if(!target||!shelterFor(target.id)||!state.plots.some(pl=>Number(pl.id)===Number(target.plotId))){alert('Elemanlar yalnızca satın alınmış arsalardaki sığınaklara atanabilir.');return;}if(Number(p.targetContainerId)===Number(target.id)){alert('Bu eleman zaten bu konumda görev yapıyor. Aynı yere yeniden gönderemezsin.');return;}const currentTarget=state.containers.find(c=>Number(c.id)===Number(p.targetContainerId));if(currentTarget&&Number(currentTarget.plotId)===Number(target.plotId)&&String(currentTarget.districtId??currentTarget.id)===String(target.districtId??target.id)){alert('Bu eleman zaten aynı ilçe/konumda görev yapıyor. Yolculuk yeniden başlatılmadı.');return;}const occupied=Object.values(economy().staffByShelter).some(g=>(g.hired||[]).some(x=>x.id!==staffId&&Number(x.targetContainerId)===Number(target.id)));if(occupied){alert('Bu konteynerde zaten bir eleman görev yapıyor.');return;}const days=staffTravelDays(target.plotId);p.targetContainerId=Number(target.id);p.originPlate=34;p.arrived=false;p.travelDays=days;p.departDay=Number(state.day||0);p.arrivalDay=Number(state.day||0)+days;save();renderMehmetStaffPage(id);}
+function processCrystalMachines(){
+ const e=economy(),d=shelterStaffData();let changed=false;
+ for(const c of state.containers||[]){
+  const workers=d.hired.filter(p=>Number(p.targetContainerId)===Number(c.id)&&p.arrived&&p.job==='crystal');if(!workers.length)continue;
+  const s=shelterFor(c.id);if(!s)continue;ensureShelterLayout(s);if(Number(s.installed.chimney)<1)continue;
+  for(const r of s.distillationRacks||[])for(const m of r.slots||[]){if(!m)continue;
+   if(m.nextTick!=null&&Number(state.tickCount)>=Number(m.nextTick)){
+    e.crystalKg=+(Number(e.crystalKg)+.5).toFixed(3);m.nextTick=null;changed=true;
+    if(m.autoBuyChemical&&Number(e.tucoInventory.chemical)<4&&Number(state.money)>=TUCO_CHEMICAL_PRICE*4){state.money-=TUCO_CHEMICAL_PRICE*4;e.tucoInventory.chemical=Number(e.tucoInventory.chemical)+4;changed=true;}
+   }
+   if(m.nextTick==null&&Number(e.tucoInventory.chemical)>=4){e.tucoInventory.chemical=+(Number(e.tucoInventory.chemical)-4).toFixed(2);m.nextTick=Number(state.tickCount||0)+12;changed=true;}
+   else if(m.nextTick==null&&m.autoBuyChemical&&Number(state.money)>=TUCO_CHEMICAL_PRICE*4){state.money-=TUCO_CHEMICAL_PRICE*4;e.tucoInventory.chemical=Number(e.tucoInventory.chemical)+4;e.tucoInventory.chemical=+(Number(e.tucoInventory.chemical)-4).toFixed(2);m.nextTick=Number(state.tickCount||0)+12;changed=true;}
+  }
+ }
+ return changed;
+}
 function processShelterStaff(){
  const e=economy();let changed=false;const day=Number(state.day||0);
  for(const group of Object.values(e.staffByShelter||{})){
@@ -308,6 +327,15 @@ function placeMaterial(containerId, itemKey) {
   save(); renderShelterPage(containerId);
 }
 
+function placeDistillationRack(id){const s=shelterFor(id);if(!s)return;ensureShelterLayout(s);const e=economy();if(s.distillationRacks.length>=2){alert('Bir sığınağa en fazla 2 damıtma rafı yerleştirebilirsin.');return;}if(Number(e.tucoInventory.distillRack)<1){alert('Depoda damıtma rafı yok. Tuco’dan satın al.');return;}e.tucoInventory.distillRack--;s.distillationRacks.push({id:s.distillationRacks.length+1,slots:[null,null,null,null]});save();renderShelterPage(id);}
+function placeChimney(id){const s=shelterFor(id);if(!s)return;ensureShelterLayout(s);const e=economy();if(s.installed.chimney>=1||Number(e.tucoInventory.chimney)<1)return;e.tucoInventory.chimney--;s.installed.chimney=1;save();renderShelterPage(id);}
+function placeDistiller(id,ri,si){const s=shelterFor(id);if(!s)return;ensureShelterLayout(s);const e=economy(),r=s.distillationRacks[Number(ri)],slot=Number(si);if(!r||slot<0||slot>3||r.slots[slot])return;if(Number(e.tucoInventory.distiller)<1){alert('Depoda üretim tezgâhı yok. Tuco’dan satın al.');return;}e.tucoInventory.distiller--;r.slots[slot]={id:'still-'+Date.now()+'-'+slot,autoBuyChemical:false,nextTick:null};save();renderShelterPage(id);}
+function toggleDistillerAutoBuy(id,ri,si,enabled){const s=shelterFor(id);if(!s)return;ensureShelterLayout(s);const m=s.distillationRacks[Number(ri)]?.slots?.[Number(si)];if(!m)return;m.autoBuyChemical=enabled===true;save();}
+function distillationHtml(id,s,e){
+ const inv=e.tucoInventory,racks=s.distillationRacks||[],chimney=Number(s.installed.chimney)||0;
+ const cards=racks.map((r,ri)=>'<article class="shelter-rack distill-rack"><h4>⚗️ Damıtma Rafı #'+(ri+1)+'</h4><div class="shelter-slots distill-slots">'+r.slots.map((m,si)=>'<div class="shelter-slot"><b>Slot '+(si+1)+'</b>'+(m?'<strong>🧪 Kristal Üretim Tezgâhı</strong><small>'+(m.nextTick!=null?'Üretimde · '+Math.max(0,m.nextTick-Number(state.tickCount||0))+' oyun tik kaldı':'Tezgâh beklemede')+'</small><label class="distill-autobuy"><input type="checkbox" data-shelter-action="toggle-distill-auto" data-container="'+id+'" data-rack="'+ri+'" data-slot="'+si+'" '+(m.autoBuyChemical?'checked':'')+'> Üretim bitince 4 L kimyasalı otomatik satın al</label>':'<strong>Boş üretim slotu</strong><small>Depoda '+Number(inv.distiller||0)+' tezgâh var.</small><button class="btn btn-green" data-shelter-action="place-distiller" data-container="'+id+'" data-rack="'+ri+'" data-slot="'+si+'" '+(Number(inv.distiller)>0?'':'disabled')+'>Tezgâh Yerleştir</button>')+'</div>').join('')+'</div></article>').join('');
+ return '<section class="container-card distillation-section"><h3>⚗️ Damıtma Rafları · '+racks.length+'/2</h3><p class="hint">Her raf 4 slot açar. Her tezgâh 4 litre kimyasal tüketerek 0,5 kg kristal üretir.</p><div class="shelter-material-row"><span>🏭 <b>Baca</b><small>Yerleştirilen: '+chimney+'/1 · Depoda: '+Number(inv.chimney||0)+'</small></span><button class="btn btn-green" data-shelter-action="place-chimney" data-container="'+id+'" '+(chimney||Number(inv.chimney)<1?'disabled':'')+'>'+(chimney?'Yerleştirildi':'Baca Yerleştir')+'</button></div><div class="shelter-material-row"><span>⚗️ <b>Damıtma Rafı</b><small>Depoda: '+Number(inv.distillRack||0)+'</small></span><button class="btn btn-green" data-shelter-action="place-distill-rack" data-container="'+id+'" '+(racks.length>=2||Number(inv.distillRack)<1?'disabled':'')+'>Raf Yerleştir</button></div><p class="hint">Kristal stoğu: <b>'+Number(e.crystalKg).toFixed(2)+' kg</b> · Kimyasal stoğu: <b>'+Number(inv.chemical||0)+' L</b></p>'+(chimney?'':'<p class="shelter-warning">Baca olmadan üretim başlamaz.</p>')+(cards||'<p class="hint">Henüz damıtma rafı yerleştirmedin.</p>')+'</section>';
+}
 function fillAllBotanicalSlots(id){const s=shelterFor(id);if(!s)return;ensureShelterLayout(s);const e=economy();let left=Math.max(0,Math.floor(Number(e.mehmetInventory.botanical)||0)),placed=0;for(const r of s.racks)for(let i=0;i<2&&left>0;i++){const n=Math.min(2-r.slots[i],left);for(let j=0;j<n;j++)r.units[i].push({nextHarvestDay:s.installed.fan>0?state.day+7:null,nextHarvestTick:s.installed.fan>0?state.tickCount+84:null});r.slots[i]+=n;left-=n;placed+=n;}if(!placed){alert('Boş slot yok veya botanik birimi yok.');return;}e.mehmetInventory.botanical-=placed;save();renderShelterPage(id);}
 function placeBotanical(containerId, rackIndex, slotIndex) {
   const shelter = shelterFor(containerId);
@@ -378,7 +406,7 @@ export function advanceShelterGrowth(){
   let offersChanged=false;
   const visibleStaffPage=activeShelterPageId!=null&&activeShelterSubpage==='mehmet-staff';
   for(const container of state.containers||[]){const shelter=shelterFor(container.id);if(!shelter)continue;ensureShelterLayout(shelter);if(initializeShelterTimers(shelter))changed=true;if(refreshStaffOffers(container.id)){changed=true;if(visibleStaffPage&&Number(activeShelterPageId)===Number(container.id))offersChanged=true;}}
-  if(processShelterStaff())changed=true;if(changed)save();
+  if(processShelterStaff())changed=true;if(processCrystalMachines())changed=true;if(changed)save();
   if(visibleStaffPage){updateStaffTravelLabels(activeShelterPageId);if(offersChanged){const panel=document.querySelector('[data-staff-offers]');if(panel)panel.innerHTML=staffOffersHtml(shelterStaffData(activeShelterPageId),activeShelterPageId);const summary=panel?.closest('details')?.querySelector('summary');if(summary)summary.innerHTML='<b>Emrinde Olmayanlar ('+shelterStaffData(activeShelterPageId).offers.length+')</b><small> · Yenileme günü: '+state.day+'</small>';}}
   // Oyun günü ilerlediğinde sığınak ekranını baştan çizme; oyuncunun açık alt bölümü ve konumu korunsun.
 
@@ -423,6 +451,7 @@ export function initEmpireBusiness() {
   const style = document.createElement('style');
   style.id = 'shelterPageStyles';
   style.textContent = `
+    .distillation-section{margin-top:14px;border-color:rgba(205,165,82,.35)}.distill-rack{padding:10px;border:1px solid var(--border);border-radius:10px;background:rgba(10,14,10,.35)}.distill-slots{grid-template-columns:repeat(2,minmax(0,1fr))}.distill-autobuy{display:flex;align-items:flex-start;gap:8px;font-size:.68rem;line-height:1.4;color:var(--muted)}.distill-autobuy input{accent-color:#c99b48;min-width:18px;min-height:18px}@media(max-width:420px){.distill-slots{grid-template-columns:1fr}}
     .shelter-order{margin-top:14px}.staff-person{border:1px solid var(--border);border-radius:10px;padding:9px 11px;margin:7px 0}.staff-person summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;cursor:pointer;list-style:none;font-size:.78rem}.staff-person summary small{flex-basis:100%;font-size:.67rem;color:var(--muted)}.staff-person-body{display:grid;gap:7px;padding-top:10px}.staff-person-body .btn{width:100%;min-height:34px}.staff-list{display:grid;gap:5px}.shelter-rack>summary{cursor:pointer;font-weight:700;padding:4px 0}
     .shelter-order h3{font:800 1rem var(--font-head);margin:8px 0}
     .shelter-order p{font-size:.78rem;line-height:1.55;margin:8px 0}
@@ -448,6 +477,7 @@ export function initEmpireBusiness() {
 
   document.addEventListener('input',event=>{if(event.target.id==='tucoSellKg'){const kg=Math.max(0,Number(String(event.target.value).replace(',','.'))||0),total=document.getElementById('tucoSellTotal');if(total)total.textContent='₺'+Math.round(kg*TUCO_POWDER_PRICE).toLocaleString('tr-TR');}});
   document.addEventListener('change',event=>{const city=event.target.closest('[data-staff-city]');if(!city)return;const row=city.closest('[data-staff-row]'),select=row?.querySelector('[data-staff-container]');if(!select)return;const options=staffTargetContainers(row.querySelector('[data-shelter-action="assign-staff"]')?.dataset.staffId||'').filter(c=>Number(c.plotId)===Number(city.value));select.innerHTML='<option value="">Konteyner seç...</option>'+options.map(c=>'<option value="'+c.id+'">Konteyner #'+c.id+' · '+(c.districtName||'İlçe belirtilmemiş')+'</option>').join('');});
+  document.addEventListener('change',event=>{const b=event.target.closest('[data-shelter-action="toggle-distill-auto"]');if(b)toggleDistillerAutoBuy(Number(b.dataset.container),b.dataset.rack,b.dataset.slot,b.checked);});
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-shelter-action]');
     if (!button) return;
@@ -460,6 +490,11 @@ export function initEmpireBusiness() {
     else if (action === 'assign-staff') assignShelterStaff(containerId,button.dataset.staffId,button.closest('[data-staff-row]')?.querySelector('[data-staff-container]')?.value);
     else if (action === 'visit-tuco') visitTuco(containerId);
     else if (action === 'sell-tuco') sellToTuco(containerId);
+    else if (action === 'tuco-order') completeTucoOrder(containerId);
+    else if (action === 'buy-tuco') buyTucoItem(containerId,button.dataset.item);
+    else if (action === 'place-distill-rack') placeDistillationRack(containerId);
+    else if (action === 'place-chimney') placeChimney(containerId);
+    else if (action === 'place-distiller') placeDistiller(containerId,button.dataset.rack,button.dataset.slot);
     else if (action === 'process-leaves') processMagicLeaves(containerId);
     else if (action === 'deliver-sample') deliverSample(containerId);
     else if (action === 'harvest') harvestBotanicals(containerId,button.dataset.rack,button.dataset.slot);
