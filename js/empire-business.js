@@ -99,7 +99,7 @@ function ensureShelterLayout(shelter) {
   shelter.installed.workbench = Math.min(1, Math.max(0, Number(shelter.installed.workbench) || 0));
   shelter.installed.chimney = Math.min(1,Math.max(0,Number(shelter.installed.chimney)||0));
   if(!Array.isArray(shelter.distillationRacks))shelter.distillationRacks=[];
-  shelter.distillationRacks=shelter.distillationRacks.slice(0,2).map((r,i)=>({id:Number(r?.id)||i+1,slots:Array.from({length:4},(_,j)=>{const m=Array.isArray(r?.slots)?r.slots[j]:null;return m&&typeof m==='object'?{id:String(m.id||('still-'+i+'-'+j)),autoBuyChemical:m.autoBuyChemical===true,nextTick:Number.isFinite(Number(m.nextTick))?Number(m.nextTick):null}:null;})}));
+  shelter.distillationRacks=shelter.distillationRacks.slice(0,2).map((r,i)=>({id:Number(r?.id)||i+1,slots:Array.from({length:4},(_,j)=>{const m=Array.isArray(r?.slots)?r.slots[j]:null;return m&&typeof m==='object'?{id:String(m.id||('still-'+i+'-'+j)),autoBuyChemical:m.autoBuyChemical===true,nextTick:m.nextTick!=null&&Number.isFinite(Number(m.nextTick))?Number(m.nextTick):null}:null;})}));
   return shelter;
 }
 
@@ -194,10 +194,10 @@ function staffCityName(plate){return PROVINCES.find(p=>Number(p.plate)===Number(
 function staffOffersHtml(d,id){const offers=(Array.isArray(d?.offers)?d.offers:[]).filter(p=>p&&typeof p==='object');return offers.map(p=>'<div class="shelter-material-row"><span><b>'+p.name+' '+p.surname+'</b><small>'+('⭐'.repeat(Math.max(1,Math.min(5,Number(p.stars)||1))))+' · Sadakat '+p.loyalty+'% · Ücretsiz işe alım</small></span><button type="button" class="btn btn-green" data-shelter-action="hire-staff" data-container="'+id+'" data-staff-id="'+p.id+'">İşe Al</button></div>').join('')||'<p class="hint">Yeni eleman teklifi bekleniyor.</p>';}
 function staffTravelLabel(p){const containers=Array.isArray(state.containers)?state.containers:[];const assigned=containers.find(c=>c&&Number(c.id)===Number(p.targetContainerId));return p.targetContainerId!=null&&!p.arrived?'Yolda · '+Math.max(0,Number(p.arrivalDay||state.day)-Number(state.day||0))+' oyun günü kaldı':assigned?'Görevde: '+staffCityName(assigned.plotId)+' / '+(assigned.districtName||'Konteyner #'+assigned.id):'İstanbul’da bekliyor';}
 function updateStaffTravelLabels(id){const d=shelterStaffData(id);document.querySelectorAll('.staff-person[data-staff-row]').forEach(node=>{const p=d.hired.find(x=>x.id===node.dataset.staffRow),label=node.querySelector('summary small');if(p&&label)label.textContent=staffTravelLabel(p);});}
-function renderMehmetStaffPage(id){activeShelterPageId=Number(id);activeShelterSubpage='mehmet-staff';const root=document.getElementById('tabContent');if(!root)return;const d=shelterStaffData(id);const containers=Array.isArray(state.containers)?state.containers:[];if(refreshStaffOffers(id))save();const hired=d.hired.length?d.hired.map(p=>{const assigned=containers.find(c=>c&&Number(c.id)===Number(p.targetContainerId)),available=staffTargetContainers(p.id).filter(c=>!assigned||Number(c.id)!==Number(assigned.id)),cities=[...new Set(available.map(c=>Number(c.plotId)))],city=cities[0]||0,targets=available.filter(c=>Number(c.plotId)===city),cityOptions='<option value="">Şehir seç...</option>'+cities.map(v=>'<option value="'+v+'">'+staffCityName(v)+'</option>').join(''),containerOptions='<option value="">Konteyner seç...</option>'+targets.map(c=>'<option value="'+c.id+'">Konteyner #'+c.id+' · '+(c.districtName||'İlçe belirtilmemiş')+'</option>').join(''),travel=staffTravelLabel(p),loyaltyDays=Math.max(0,Number(p.nextCheckDay||Number(state.day||0)+90)-Number(state.day||0));return '<details class="staff-person" data-staff-row="'+p.id+'"><summary><b>'+p.name+' '+p.surname+'</b><span>'+('⭐'.repeat(p.stars))+' · '+p.loyalty+'% sadakat</span><small>'+travel+'</small><small>Sadakat kontrolüne '+loyaltyDays+' oyun günü kaldı</small></summary><div class="staff-person-body"><label>Şehir <select class="setting-select" data-staff-city>'+cityOptions+'</select></label><label>Konteyner <select class="setting-select" data-staff-container><option value="">Konteyner seç...</option>'+containerOptions+'</select></label><button class="btn btn-green" data-shelter-action="assign-staff" data-container="'+id+'" data-staff-id="'+p.id+'">Görevlendir / Yolculuğa Çıkar</button></div></details>';}).join(''):'<p class="hint">Henüz emrinde eleman yok.</p>';const offers=staffOffersHtml(d,id);const incidentHtml=economy().staffIncidents.length?'<div class="container-card"><b>Son eleman olayları</b>'+economy().staffIncidents.slice(0,5).map(x=>'<p class="hint">'+String(x.name||'Bir eleman')+' kaçtı ve ₺'+Number(x.amount||0).toLocaleString('tr-TR')+' (%2) çaldı. · Oyun günü '+Number(x.day||0)+'</p>').join('')+'</div>':'';root.innerHTML='<div class="section-head"><h2>Mehmet Reis · Elemanlar</h2><button class="btn btn-ghost" data-action="exitShelter" data-container="'+id+'">← Mehmet Reis</button></div><p class="hint">Elemanlar İstanbul’dan yola çıkar. İstanbul–Aksaray yolculuğu 12 oyun günü sürer. Diğer şehirler için yaklaşık sürüş süresi uygulanır. Teklifler her 3 oyun gününde bir yenilenir.</p>'+incidentHtml+'<details class="container-card" open><summary><b>Emrinde Olanlar ('+d.hired.length+')</b></summary><div class="staff-list">'+hired+'</div></details><details class="container-card"><summary><b>Emrinde Olmayanlar ('+d.offers.length+')</b><small> · Yenileme günü: '+(d.offerDay??state.day)+'</small></summary><div class="staff-offers" data-staff-offers>'+offers+'</div></details>';}
+function renderMehmetStaffPage(id){activeShelterPageId=Number(id);activeShelterSubpage='mehmet-staff';const root=document.getElementById('tabContent');if(!root)return;const d=shelterStaffData(id);const containers=Array.isArray(state.containers)?state.containers:[];if(refreshStaffOffers(id))save();const hired=d.hired.length?d.hired.map(p=>{const assigned=containers.find(c=>c&&Number(c.id)===Number(p.targetContainerId)),available=staffTargetContainers(p.id),cities=[...new Set(available.map(c=>Number(c.plotId)))],city=assigned?Number(assigned.plotId):(cities[0]||0),targets=available.filter(c=>Number(c.plotId)===city),cityOptions='<option value="">Şehir seç...</option>'+cities.map(v=>'<option value="'+v+'" '+(v===city?'selected':'')+'>'+staffCityName(v)+'</option>').join(''),containerOptions='<option value="">Konteyner seç...</option>'+targets.map(c=>'<option value="'+c.id+'" '+(assigned&&Number(assigned.id)===Number(c.id)?'selected':'')+'>Konteyner #'+c.id+' · '+(c.districtName||'İlçe belirtilmemiş')+'</option>').join(''),travel=staffTravelLabel(p),loyaltyDays=Math.max(0,Number(p.nextCheckDay||Number(state.day||0)+90)-Number(state.day||0));return '<details class="staff-person" data-staff-row="'+p.id+'"><summary><b>'+p.name+' '+p.surname+'</b><span>'+('⭐'.repeat(p.stars))+' · '+p.loyalty+'% sadakat</span><small>'+travel+'</small><small>Görev: '+(p.job==='crystal'?'Kristal':'Toz')+' · Sadakat kontrolüne '+loyaltyDays+' oyun günü kaldı</small></summary><div class="staff-person-body"><label>Şehir <select class="setting-select" data-staff-city>'+cityOptions+'</select></label><label>Konteyner <select class="setting-select" data-staff-container><option value="">Konteyner seç...</option>'+containerOptions+'</select></label><label>Yapacağı iş <select class="setting-select" data-staff-job><option value="powder" '+(p.job!=='crystal'?'selected':'')+'>Toz</option><option value="crystal" '+(p.job==='crystal'?'selected':'')+'>Kristal</option></select></label><button class="btn btn-green" data-shelter-action="assign-staff" data-container="'+id+'" data-staff-id="'+p.id+'">Görevlendir / Yolculuğa Çıkar</button></div></details>';}).join(''):'<p class="hint">Henüz emrinde eleman yok.</p>';const offers=staffOffersHtml(d,id);const incidentHtml=economy().staffIncidents.length?'<div class="container-card"><b>Son eleman olayları</b>'+economy().staffIncidents.slice(0,5).map(x=>'<p class="hint">'+String(x.name||'Bir eleman')+' kaçtı ve ₺'+Number(x.amount||0).toLocaleString('tr-TR')+' (%2) çaldı. · Oyun günü '+Number(x.day||0)+'</p>').join('')+'</div>':'';root.innerHTML='<div class="section-head"><h2>Mehmet Reis · Elemanlar</h2><button class="btn btn-ghost" data-action="exitShelter" data-container="'+id+'">← Mehmet Reis</button></div><p class="hint">Elemanlar İstanbul’dan yola çıkar. İstanbul–Aksaray yolculuğu 12 oyun günü sürer. Diğer şehirler için yaklaşık sürüş süresi uygulanır. Teklifler her 3 oyun gününde bir yenilenir.</p>'+incidentHtml+'<details class="container-card" open><summary><b>Emrinde Olanlar ('+d.hired.length+')</b></summary><div class="staff-list">'+hired+'</div></details><details class="container-card"><summary><b>Emrinde Olmayanlar ('+d.offers.length+')</b><small> · Yenileme günü: '+(d.offerDay??state.day)+'</small></summary><div class="staff-offers" data-staff-offers>'+offers+'</div></details>';}
 function hireShelterStaff(id,staffId){const d=shelterStaffData(id),i=d.offers.findIndex(p=>String(p.id)===String(staffId));if(i<0){alert('Bu eleman teklifi artık geçerli değil.');return;}const p=d.offers[i];if(!confirm(p.name+' '+p.surname+' ('+p.stars+' yıldız, '+p.loyalty+'% sadakat) işe alınsın mı?'))return;d.hired.push({...p,hirePrice:0,hiredAtDay:Number(state.day||0),nextCheckDay:Number(state.day||0)+90,targetContainerId:null,arrived:false,arrivalDay:null});d.offers.splice(i,1);save();renderMehmetStaffPage(id);}
 function staffTravelDays(plate){const origin=PROVINCES.find(p=>Number(p.plate)===34),dest=PROVINCES.find(p=>Number(p.plate)===Number(plate));if(!origin||!dest)return 1;const px=Math.hypot(Number(origin.cx)-Number(dest.cx),Number(origin.cy)-Number(dest.cy));return Math.max(1,Math.ceil((px*2/90)*1.5));}
-function assignShelterStaff(id,staffId,targetId){const d=shelterStaffData(id),p=d.hired.find(x=>x.id===staffId);if(!p)return;const target=state.containers.find(c=>Number(c.id)===Number(targetId));if(!target||!shelterFor(target.id)||!state.plots.some(pl=>Number(pl.id)===Number(target.plotId))){alert('Elemanlar yalnızca satın alınmış arsalardaki sığınaklara atanabilir.');return;}if(Number(p.targetContainerId)===Number(target.id)){alert('Bu eleman zaten bu konumda görev yapıyor. Aynı yere yeniden gönderemezsin.');return;}const currentTarget=state.containers.find(c=>Number(c.id)===Number(p.targetContainerId));if(currentTarget&&Number(currentTarget.plotId)===Number(target.plotId)&&String(currentTarget.districtId??currentTarget.id)===String(target.districtId??target.id)){alert('Bu eleman zaten aynı ilçe/konumda görev yapıyor. Yolculuk yeniden başlatılmadı.');return;}const occupied=Object.values(economy().staffByShelter).some(g=>(g.hired||[]).some(x=>x.id!==staffId&&Number(x.targetContainerId)===Number(target.id)));if(occupied){alert('Bu konteynerde zaten bir eleman görev yapıyor.');return;}const days=staffTravelDays(target.plotId);p.targetContainerId=Number(target.id);p.originPlate=34;p.arrived=false;p.travelDays=days;p.departDay=Number(state.day||0);p.arrivalDay=Number(state.day||0)+days;save();renderMehmetStaffPage(id);}
+function assignShelterStaff(id,staffId,targetId,job){const d=shelterStaffData(id),p=d.hired.find(x=>String(x.id)===String(staffId));if(!p)return;const target=state.containers.find(c=>Number(c.id)===Number(targetId));if(!target||!shelterFor(target.id)||!state.plots.some(pl=>Number(pl.id)===Number(target.plotId))){alert('Elemanlar yalnızca satın alınmış arsalardaki sığınaklara atanabilir.');return;}const selectedJob=job==='crystal'?'crystal':'powder',currentTarget=state.containers.find(c=>Number(c.id)===Number(p.targetContainerId)),sameLocation=currentTarget&&Number(currentTarget.plotId)===Number(target.plotId)&&String(currentTarget.districtId??currentTarget.id)===String(target.districtId??target.id);if(Number(p.targetContainerId)===Number(target.id)||sameLocation){if(p.job!==selectedJob){p.job=selectedJob;save();renderMehmetStaffPage(id);return;}alert('Bu eleman zaten bu konumda ve bu görevde çalışıyor.');return;}const occupied=d.hired.filter(x=>String(x.id)!==String(staffId)&&Number(x.targetContainerId)===Number(target.id));if(occupied.length>=2){alert('Bir konteynerde en fazla 2 eleman görev yapabilir.');return;}const days=staffTravelDays(target.plotId);p.targetContainerId=Number(target.id);p.job=selectedJob;p.originPlate=34;p.arrived=false;p.travelDays=days;p.departDay=Number(state.day||0);p.arrivalDay=Number(state.day||0)+days;save();renderMehmetStaffPage(id);}
 function processCrystalMachines(){
  const e=economy(),d=shelterStaffData();let changed=false;
  for(const c of state.containers||[]){
@@ -215,34 +215,27 @@ function processCrystalMachines(){
  return changed;
 }
 function processShelterStaff(){
- const e=economy();let changed=false;const day=Number(state.day||0);
- for(const group of Object.values(e.staffByShelter||{})){
-  if(!group||typeof group!=='object'||!Array.isArray(group.hired))continue;
-  for(let i=group.hired.length-1;i>=0;i--){
-   const p=group.hired[i];if(!p||typeof p!=='object')continue;
-   if(!Number.isFinite(Number(p.hiredAtDay))){p.hiredAtDay=day;p.nextCheckDay=day+90;changed=true;}
-   if(!Number.isFinite(Number(p.nextCheckDay))){p.nextCheckDay=Number(p.hiredAtDay)+90;changed=true;}
-   let escaped=false;
-   while(day>=Number(p.nextCheckDay)){
-    const loyalty=Math.max(0,Math.min(100,Number(p.loyalty)||0));
-    p.nextCheckDay=Number(p.nextCheckDay)+90;changed=true;
-    if(Math.random()*100>=loyalty){
-     const balance=Math.max(0,Number(state.money)||0);
-     const stolen=Math.min(balance,Math.round(balance*.02));
-     state.money=+(balance-stolen).toFixed(2);
-     e.staffIncidents.unshift({id:String(Date.now())+'-'+String(p.id),name:String(p.name||'Eleman')+' '+String(p.surname||''),amount:stolen,day,loyalty});
-     e.staffIncidents=e.staffIncidents.slice(0,10);
-     group.hired.splice(i,1);changed=true;escaped=true;break;
-    }
+ const e=economy(),d=shelterStaffData();let changed=false;const day=Number(state.day||0);
+ for(let i=d.hired.length-1;i>=0;i--){
+  const p=d.hired[i];if(!p||typeof p!=='object')continue;
+  if(!Number.isFinite(Number(p.hiredAtDay))){p.hiredAtDay=day;p.nextCheckDay=day+90;changed=true;}
+  if(!Number.isFinite(Number(p.nextCheckDay))){p.nextCheckDay=Number(p.hiredAtDay)+90;changed=true;}
+  let escaped=false;
+  while(day>=Number(p.nextCheckDay)){
+   const loyalty=Math.max(0,Math.min(100,Number(p.loyalty)||0));p.nextCheckDay=Number(p.nextCheckDay)+90;changed=true;
+   if(Math.random()*100>=loyalty){
+    const balance=Math.max(0,Number(state.money)||0),stolen=Math.min(balance,Math.round(balance*.02));state.money=+(balance-stolen).toFixed(2);
+    e.staffIncidents.unshift({id:String(Date.now())+'-'+String(p.id),name:String(p.name||'Eleman')+' '+String(p.surname||''),amount:stolen,day,loyalty});e.staffIncidents=e.staffIncidents.slice(0,10);
+    d.hired.splice(i,1);changed=true;escaped=true;break;
    }
-   if(escaped||p.targetContainerId==null)continue;
-   if(!p.arrived&&day>=Number(p.arrivalDay||Infinity)){p.arrived=true;changed=true;}
-   if(!p.arrived)continue;
-   const shelter=shelterFor(p.targetContainerId);if(!shelter||Number(shelter.installed?.fan)<1)continue;
-   ensureShelterLayout(shelter);let count=0;
-   for(const rack of shelter.racks)for(const slot of rack.units)for(const unit of slot)if(unit.nextHarvestTick!=null&&Number(state.tickCount)>=Number(unit.nextHarvestTick)){count++;unit.nextHarvestDay=day+7;unit.nextHarvestTick=Number(state.tickCount||0)+84;}
-   if(count){e.sihirliYaprakKg=+(Number(e.sihirliYaprakKg)+count*.1).toFixed(2);changed=true;}
   }
+  if(escaped||p.targetContainerId==null)continue;
+  if(!p.arrived&&day>=Number(p.arrivalDay||Infinity)){p.arrived=true;changed=true;}
+  if(!p.arrived||p.job==='crystal')continue;
+  const shelter=shelterFor(p.targetContainerId);if(!shelter||Number(shelter.installed?.fan)<1)continue;
+  ensureShelterLayout(shelter);let count=0;
+  for(const rack of shelter.racks)for(const slot of rack.units)for(const unit of slot)if(unit.nextHarvestTick!=null&&Number(state.tickCount)>=Number(unit.nextHarvestTick)){count++;unit.nextHarvestDay=day+7;unit.nextHarvestTick=Number(state.tickCount||0)+84;}
+  if(count){e.sihirliYaprakKg=+(Number(e.sihirliYaprakKg)+count*.1).toFixed(2);changed=true;}
  }
  return changed;
 }
@@ -405,7 +398,7 @@ export function advanceShelterGrowth(){
   }
   let offersChanged=false;
   const visibleStaffPage=activeShelterPageId!=null&&activeShelterSubpage==='mehmet-staff';
-  for(const container of state.containers||[]){const shelter=shelterFor(container.id);if(!shelter)continue;ensureShelterLayout(shelter);if(initializeShelterTimers(shelter))changed=true;if(refreshStaffOffers(container.id)){changed=true;if(visibleStaffPage&&Number(activeShelterPageId)===Number(container.id))offersChanged=true;}}
+  for(const container of state.containers||[]){const shelter=shelterFor(container.id);if(!shelter)continue;ensureShelterLayout(shelter);if(initializeShelterTimers(shelter))changed=true;}if(refreshStaffOffers(activeShelterPageId||0)){changed=true;offersChanged=visibleStaffPage;}
   if(processShelterStaff())changed=true;if(processCrystalMachines())changed=true;if(changed)save();
   if(visibleStaffPage){updateStaffTravelLabels(activeShelterPageId);if(offersChanged){const panel=document.querySelector('[data-staff-offers]');if(panel)panel.innerHTML=staffOffersHtml(shelterStaffData(activeShelterPageId),activeShelterPageId);const summary=panel?.closest('details')?.querySelector('summary');if(summary)summary.innerHTML='<b>Emrinde Olmayanlar ('+shelterStaffData(activeShelterPageId).offers.length+')</b><small> · Yenileme günü: '+state.day+'</small>';}}
   // Oyun günü ilerlediğinde sığınak ekranını baştan çizme; oyuncunun açık alt bölümü ve konumu korunsun.
@@ -487,7 +480,7 @@ export function initEmpireBusiness() {
     else if (action === 'visit-mehmet') renderMehmetPage(containerId);
     else if (action === 'visit-staff') openShelterStaffPage(containerId);
     else if (action === 'hire-staff') { event.preventDefault(); event.stopPropagation(); hireShelterStaff(containerId,button.dataset.staffId); }
-    else if (action === 'assign-staff') assignShelterStaff(containerId,button.dataset.staffId,button.closest('[data-staff-row]')?.querySelector('[data-staff-container]')?.value);
+    else if (action === 'assign-staff') assignShelterStaff(containerId,button.dataset.staffId,button.closest('[data-staff-row]')?.querySelector('[data-staff-container]')?.value,button.closest('[data-staff-row]')?.querySelector('[data-staff-job]')?.value);
     else if (action === 'visit-tuco') visitTuco(containerId);
     else if (action === 'sell-tuco') sellToTuco(containerId);
     else if (action === 'tuco-order') completeTucoOrder(containerId);
