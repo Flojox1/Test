@@ -235,7 +235,10 @@ export async function load(uid, timeSettings = {}) {
 
   // Çevrimdışı ilerleme oyuncu başına hesaplanır ve en fazla 30 dakika sayılır.
   // Moderatörün ortak hız/durdurma ayarı çevrimdışı süreye de uygulanır.
-  const elapsedSeconds = Math.min(30 * 60, Math.max(0, (Date.now() - (state.lastTick || Date.now())) / 1000));
+  // Bir hız/durdurma ayarı değiştiyse önceki dönemi sayma; özellikle duraklatılıp
+  // yeniden açılan süre çevrimdışı ilerlemeye yanlışlıkla eklenmesin.
+  const offlineStart = Math.max(Number(state.lastTick) || Date.now(), Number(timeSettings.updatedAt) || 0);
+  const elapsedSeconds = Math.min(30 * 60, Math.max(0, (Date.now() - offlineStart) / 1000));
   const selectedSpeed = [1, 2, 5, 10].includes(Number(timeSettings.speed)) ? Number(timeSettings.speed) : 1;
   const offlineTicks = timeSettings.paused === true ? 0 : Math.floor(elapsedSeconds * selectedSpeed);
   state.lastTick = Date.now();
