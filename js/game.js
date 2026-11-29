@@ -1574,6 +1574,7 @@ export function openNewBatchModal(containerId) {
   modalEl.querySelectorAll('.type-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
       selectedType = e.target.dataset.type;
+      if (state.tutorial?.active === true && state.tutorial.step === 9 && selectedType === 'oyster') tutorialSetStep(10);
       modalEl.querySelectorAll('.type-btn').forEach(b => b.classList.replace('btn-green','btn-ghost'));
       e.target.classList.replace('btn-ghost','btn-green');
       updateRecipe();
@@ -1985,9 +1986,9 @@ function tutorialFindTarget(step){
     9:'#modal .type-btn[data-type="oyster"]',
     10:'#modal [data-action="createBatchIn"][data-type="oyster"]',
     11:'.slot.filled[data-id="'+(state.tutorial?.batchId||'')+'"]',
-    12:'#modal [data-action="inoculateModal"]',
+    12:modalBack.classList.contains('on')?'#modal [data-action="inoculateModal"]':'.slot.filled[data-id="'+(state.tutorial?.batchId||'')+'"]',
     13:'.slot.filled[data-id="'+(state.tutorial?.batchId||'')+'"]',
-    14:'#modal [data-action="harvestModal"]'
+    14:modalBack.classList.contains('on')?'#modal [data-action="harvestModal"]':'.slot.filled[data-id="'+(state.tutorial?.batchId||'')+'"]'
   };
   return document.querySelector(q[step]||'');
 }
@@ -2024,7 +2025,6 @@ function updateFirstGrowTutorial(){
  if(step===4&&activeTab==='pazar')step=5;
  if(step===7&&activeTab==='uretim')step=8;
  if(step===8&&modalBack.classList.contains('on'))step=9;
- if(step===9&&modalEl.querySelector('.type-btn[data-type="oyster"].btn-green'))step=10;
  if(step===2&&first)step=11;
  if(step===5){
    const recipe=TUTORIAL_RECIPE();
