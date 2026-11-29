@@ -38,6 +38,14 @@ function economy() {
   if (!e.mehmetInventory || typeof e.mehmetInventory !== 'object') e.mehmetInventory = {};
   if (!e.mehmetCart || typeof e.mehmetCart !== 'object') e.mehmetCart = {};
   if (!e.staffByShelter || typeof e.staffByShelter !== 'object') e.staffByShelter = {};
+  if (!e.staffRoster || typeof e.staffRoster !== 'object') e.staffRoster = {offers:[],hired:[],offerDay:null,migrated:false};
+  if (!Array.isArray(e.staffRoster.offers)) e.staffRoster.offers=[];
+  if (!Array.isArray(e.staffRoster.hired)) e.staffRoster.hired=[];
+  if (typeof e.staffRoster.migrated !== 'boolean') e.staffRoster.migrated=false;
+  if (!Number.isInteger(e.tucoOrderIndex)) e.tucoOrderIndex=0;
+  if (!e.tucoInventory || typeof e.tucoInventory !== 'object') e.tucoInventory={};
+  if (!e.tucoCart || typeof e.tucoCart !== 'object') e.tucoCart={};
+  if (!Number.isFinite(Number(e.crystalKg))) e.crystalKg=0;
   if (!Array.isArray(e.staffIncidents)) e.staffIncidents = [];
   if (!Number.isFinite(Number(e.sihirliYaprakKg))) e.sihirliYaprakKg=0;
   if (!Number.isFinite(Number(e.sihirliTozKg))) e.sihirliTozKg=0;
@@ -47,6 +55,7 @@ function economy() {
   if (!Number.isFinite(Number(e.leafProcessing.lastProcessedDay))) e.leafProcessing.lastProcessedDay = Number(state.day || 0);
   delete e.mehmetPendingRewards;
   delete e.reputation;
+  ['distillRack','distiller','chimney','chemical'].forEach(key=>{if(!Number.isFinite(Number(e.tucoInventory[key])))e.tucoInventory[key]=0;});
   Object.keys(ITEMS).forEach(key => {
     if (!Number.isFinite(Number(e.mehmetInventory[key]))) e.mehmetInventory[key] = 0;
   });
@@ -148,9 +157,34 @@ function renderMehmetPage(containerId) {
 }
 
 const STAFF_NAMES=['Ali','Mehmet','Can','Emre','Burak','Yusuf','Mert','Efe','Kerem','Onur','Kaan','Arda','Serkan','Umut','Tolga','Deniz','Baran','Berk','Furkan','Oğuz'],STAFF_SURNAMES=['Yılmaz','Kaya','Demir','Şahin','Çelik','Yıldız','Aydın','Öztürk','Arslan','Doğan','Kılıç','Aslan'],STAFF_LOYALTY={1:50,2:70,3:80,4:90,5:100};
-function shelterStaffData(id){const e=economy(),key=String(id);let d=e.staffByShelter[key];if(!d||typeof d!=='object'||Array.isArray(d))d=e.staffByShelter[key]={offers:[],hired:[],offerDay:null};if(!Array.isArray(d.offers))d.offers=[];if(!Array.isArray(d.hired))d.hired=[];d.offers=d.offers.filter(p=>p&&typeof p==='object'&&!Array.isArray(p)).map((p,i)=>({id:String(p.id??('legacy-offer-'+key+'-'+i)),name:String(p.name||'İsimsiz'),surname:String(p.surname||'Eleman'),stars:Math.max(1,Math.min(5,Number(p.stars)||1)),loyalty:Math.max(0,Math.min(100,Number(p.loyalty)||50))}));d.hired=d.hired.filter(p=>p&&typeof p==='object'&&!Array.isArray(p)).map((p,i)=>({...p,id:String(p.id??('legacy-hired-'+key+'-'+i)),name:String(p.name||'İsimsiz'),surname:String(p.surname||'Eleman'),stars:Math.max(1,Math.min(5,Number(p.stars)||1)),loyalty:Math.max(0,Math.min(100,Number(p.loyalty)||50))}));return d;}
-function refreshStaffOffers(id){const d=shelterStaffData(id),day=Number(state.day||0);if(d.offerDay!=null&&day-Number(d.offerDay)<3&&(d.offers.length||d.hired.length))return false;d.offers=Array.from({length:5},(_,i)=>{const stars=1+Math.floor(Math.random()*5);return{id:String(Date.now())+'-'+id+'-'+i+'-'+Math.floor(Math.random()*1e6),name:STAFF_NAMES[Math.floor(Math.random()*STAFF_NAMES.length)],surname:STAFF_SURNAMES[Math.floor(Math.random()*STAFF_SURNAMES.length)],stars,loyalty:STAFF_LOYALTY[stars],hirePrice:stars*20000};});d.offerDay=day;return true;}
-function staffTargetContainers(exclude=''){const occupied=new Set();Object.values(economy().staffByShelter||{}).filter(g=>g&&typeof g==='object').forEach(g=>(Array.isArray(g.hired)?g.hired:[]).filter(p=>p&&typeof p==='object').forEach(p=>{if(String(p.id)!==String(exclude)&&p.targetContainerId!=null)occupied.add(Number(p.targetContainerId));}));const containers=Array.isArray(state.containers)?state.containers:[],plots=Array.isArray(state.plots)?state.plots:[];return containers.filter(c=>c&&shelterFor(c.id)&&plots.some(pl=>pl&&Number(pl.id)===Number(c.plotId))&&!occupied.has(Number(c.id)));}
+function shelterStaffData(id){
+ const e=economy(),d=e.staffRoster;
+ if(!d.migrated){
+  const offers=new Set(d.offers.map(p=>String(p?.id||''))),hired=new Set(d.hired.map(p=>String(p?.id||'')));
+  for(const [key,g] of Object.entries(e.staffByShelter)){
+   if(!g||typeof g!=='object')continue;
+   for(const [i,p] of (Array.isArray(g.offers)?g.offers:[]).entries()){if(!p||typeof p!=='object')continue;const x={...p,id:String(p.id??('legacy-offer-'+key+'-'+i))};if(!offers.has(x.id)){d.offers.push(x);offers.add(x.id);}}
+   for(const [i,p] of (Array.isArray(g.hired)?g.hired:[]).entries()){if(!p||typeof p!=='object')continue;const x={...p,id:String(p.id??('legacy-hired-'+key+'-'+i))};if(!hired.has(x.id)){d.hired.push(x);hired.add(x.id);}}
+   if(g.offerDay!=null)d.offerDay=Math.max(Number(d.offerDay)||0,Number(g.offerDay)||0);
+   g.offers=[];g.hired=[];
+  }
+  d.migrated=true;
+ }
+ const norm=p=>({...p,id:String(p.id??('staff-'+Math.random().toString(36).slice(2))),name:String(p.name||'İsimsiz'),surname:String(p.surname||'Eleman'),stars:Math.max(1,Math.min(5,Number(p.stars)||1)),loyalty:Math.max(0,Math.min(100,Number(p.loyalty)||50)),job:p.job==='crystal'?'crystal':'powder'});
+ d.offers=d.offers.filter(p=>p&&typeof p==='object'&&!Array.isArray(p)).map(norm);
+ d.hired=d.hired.filter(p=>p&&typeof p==='object'&&!Array.isArray(p)).map(norm);
+ return d;
+}
+function refreshStaffOffers(id){
+ const d=shelterStaffData(id),day=Number(state.day||0);
+ if(d.offerDay!=null&&day-Number(d.offerDay)<3&&(d.offers.length||d.hired.length))return false;
+ d.offers=Array.from({length:5},(_,i)=>{const stars=1+Math.floor(Math.random()*5);return{id:String(Date.now())+'-global-'+i+'-'+Math.floor(Math.random()*1e6),name:STAFF_NAMES[Math.floor(Math.random()*STAFF_NAMES.length)],surname:STAFF_SURNAMES[Math.floor(Math.random()*STAFF_SURNAMES.length)],stars,loyalty:STAFF_LOYALTY[stars],hirePrice:stars*20000};});
+ d.offerDay=day;return true;
+}
+function staffTargetContainers(exclude=''){
+ const d=shelterStaffData(),containers=Array.isArray(state.containers)?state.containers:[],plots=Array.isArray(state.plots)?state.plots:[];
+ return containers.filter(c=>c&&shelterFor(c.id)&&plots.some(pl=>pl&&Number(pl.id)===Number(c.plotId))&&d.hired.filter(p=>String(p.id)!==String(exclude)&&Number(p.targetContainerId)===Number(c.id)).length<2);
+}
 function staffCityName(plate){return PROVINCES.find(p=>Number(p.plate)===Number(plate))?.name||'Bilinmeyen şehir';}
 function staffOffersHtml(d,id){const offers=(Array.isArray(d?.offers)?d.offers:[]).filter(p=>p&&typeof p==='object');return offers.map(p=>'<div class="shelter-material-row"><span><b>'+p.name+' '+p.surname+'</b><small>'+('⭐'.repeat(Math.max(1,Math.min(5,Number(p.stars)||1))))+' · Sadakat '+p.loyalty+'% · Ücretsiz işe alım</small></span><button type="button" class="btn btn-green" data-shelter-action="hire-staff" data-container="'+id+'" data-staff-id="'+p.id+'">İşe Al</button></div>').join('')||'<p class="hint">Yeni eleman teklifi bekleniyor.</p>';}
 function staffTravelLabel(p){const containers=Array.isArray(state.containers)?state.containers:[];const assigned=containers.find(c=>c&&Number(c.id)===Number(p.targetContainerId));return p.targetContainerId!=null&&!p.arrived?'Yolda · '+Math.max(0,Number(p.arrivalDay||state.day)-Number(state.day||0))+' oyun günü kaldı':assigned?'Görevde: '+staffCityName(assigned.plotId)+' / '+(assigned.districtName||'Konteyner #'+assigned.id):'İstanbul’da bekliyor';}
