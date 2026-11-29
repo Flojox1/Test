@@ -114,7 +114,7 @@ async function writeCloudSave() {
   const auth = await getFirebaseAuth();
   const user = auth.currentUser;
   if (!user || user.uid !== uid) return;
-  const token = await user.getIdToken(true);
+  const token = await user.getIdToken();
   const resetResponse = await fetch(cloudResetUrl(uid, token));
   if (!resetResponse.ok) throw new Error(`Kayıt sıfırlama kontrolü başarısız (${resetResponse.status}).`);
   const currentResetAt = Number(await resetResponse.json()) || 0;
