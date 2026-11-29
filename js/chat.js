@@ -113,24 +113,29 @@ export async function initChat() {
       }
       applyChatAvatar(element,await request);
     };
-    const refreshOnlineCount = async () => {
-      if (!chatOnlineCount || !auth.currentUser) return;
-      try {
-        const token = await auth.currentUser.getIdToken();
-        const response = await fetch('https://email.akar4dogukan.workers.dev/game/online', { headers: { Authorization: 'Bearer ' + token } });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.error || 'Çevrimiçi sayısı alınamadı.');
-        chatOnlineCount.textContent = Number(result.count || 0) + ' kişi oyunda';
-        chatOnlineCount.classList.remove('off');
-      } catch (error) {
-        chatOnlineCount.textContent = 'Çevrimiçi bilgisi yok';
-        chatOnlineCount.classList.add('off');
-        console.warn('Çevrimiçi oyuncu sayısı alınamadı:', error);
-      }
+    let onlineFallbackTimer=null, onlineUnsubscribe=null;
+    const showOnlineCount=count=>{if(!chatOnlineCount)return;chatOnlineCount.textContent=Number(count||0)+' kişi oyunda';chatOnlineCount.classList.remove('off');};
+    const refreshOnlineCountWorker=async()=>{
+      if(!chatOnlineCount||!auth.currentUser)return;
+      try{
+        const token=await auth.currentUser.getIdToken();
+        const response=await fetch('https://email.akar4dogukan.workers.dev/game/online',{headers:{Authorization:'Bearer '+token}});
+        const result=await response.json().catch(()=>({}));
+        if(!response.ok)throw new Error(result.error||'Çevrimiçi sayısı alınamadı.');
+        showOnlineCount(result.count);
+      }catch(error){chatOnlineCount.textContent='Çevrimiçi bilgisi yok';chatOnlineCount.classList.add('off');console.warn('Çevrimiçi oyuncular alınamadı:',error);}
     };
-    await refreshOnlineCount();
-    const onlineCountTimer = setInterval(() => { if (!document.hidden) refreshOnlineCount(); }, 120000);
-    window.addEventListener('pagehide', () => clearInterval(onlineCountTimer), { once: true });
+    // Presence herkese açık okunabiliyorsa sayı Firebase listener'ından anlık hesaplanır.
+    onlineUnsubscribe=onValue(ref(db,'presence'),snap=>{
+      const now=Date.now(),presence=snap.val()||{};
+      const count=Object.values(presence).filter(sessions=>sessions&&typeof sessions==='object'&&
+        Object.values(sessions).some(session=>Number(session?.lastSeen||0)>=now-240000)).length;
+      showOnlineCount(count);
+    },error=>{
+      console.warn('Presence Firebase okumasına izin verilmedi; Worker yedeği kullanılacak:',error);
+      if(!onlineFallbackTimer){refreshOnlineCountWorker();onlineFallbackTimer=setInterval(()=>{if(!document.hidden)refreshOnlineCountWorker();},180000);}
+    });
+    window.addEventListener('pagehide',()=>{if(onlineFallbackTimer)clearInterval(onlineFallbackTimer);if(onlineUnsubscribe)onlineUnsubscribe();},{once:true});
     const profile = await get(ref(db, `users/${auth.currentUser.uid}/profile`));
     myUid=auth.currentUser.uid;myName=profile.val()?.name||'Oyuncu';
     window.addEventListener('florod-profile-updated',event=>{
