@@ -2,7 +2,7 @@ import { state, save } from './core.js';
 import { PROVINCES } from './provinces.js';
 
 const SHELTER_COST = 280000;
-const TUCO_POWDER_PRICE = 25000;
+const TUCO_POWDER_PRICE = 2000000;
 const TUCO_CHEMICAL_PRICE=8000;
 const TUCO_ITEMS={distillRack:{name:'Damıtma Rafı',icon:'⚗️',price:220000,unit:'adet'},distiller:{name:'Kristal Üretim Tezgâhı',icon:'🧪',price:350000,unit:'adet'},chimney:{name:'Baca',icon:'🏭',price:280000,unit:'adet'},chemical:{name:'Kimyasal',icon:'🧴',price:TUCO_CHEMICAL_PRICE,unit:'litre'}};
 let activeShelterPageId = null;
