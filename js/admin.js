@@ -90,6 +90,7 @@ async function loadChat(){
 }
 $('adminLogin').addEventListener('submit',login);
 $('refreshPlayers').addEventListener('click',loadPlayers);
+$('resetAllSaves').addEventListener('click',async()=>{const typed=prompt('Bütün oyuncuların yalnızca oyun kayıtları silinecek. Hesaplar, profiller ve moderatörlükler korunacak. Onaylamak için SIFIRLA yaz:');if(typed!=='SIFIRLA')return;const button=$('resetAllSaves');button.disabled=true;button.textContent='Sıfırlanıyor...';try{const result=await api('/admin/reset-all-saves',{confirm:'SIFIRLA'});alert(`${Number(result.resetCount)||0} oyuncunun oyun kaydı sıfırlandı.`);await loadPlayers();}catch(e){alert(e.message);}finally{button.disabled=false;button.textContent='Tüm oyun kayıtlarını sıfırla';}});
 $('playerSearch').addEventListener('input',renderPlayers);
 $('adminLogout').addEventListener('click',async()=>{const a=await auth();await (await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js')).signOut(a);$('dashboard').hidden=true;$('loginCard').hidden=false;});
 let chatPoll=null;document.querySelectorAll('[data-admin-tab]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-admin-tab]').forEach(x=>x.classList.toggle('active',x===b));$('playersPane').hidden=b.dataset.adminTab!=='players';$('chatPane').hidden=b.dataset.adminTab!=='chat';if(b.dataset.adminTab==='chat'){loadChat();if(chatPoll)clearInterval(chatPoll);chatPoll=setInterval(()=>{if(!document.hidden&&!$('chatPane').hidden)loadChat();},4000);}else if(chatPoll){clearInterval(chatPoll);chatPoll=null;}}));
