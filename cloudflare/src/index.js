@@ -368,6 +368,16 @@ async function handleAdminLogin(request, env) {
 
 async function handleAdminApi(request, env, pathname) {
   await requireAdmin(request, env);
+  if (pathname === "/admin/reset-all-saves" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    if (body.confirm !== "SIFIRLA") return json({ error: "Toplu sıfırlama onayı gerekli." }, 400);
+    const users = await dbRequest("users", env) || {};
+    const ids = Object.entries(users).filter(([, record]) => record && record.gameSave != null).map(([uid]) => uid);
+    for (let offset = 0; offset < ids.length; offset += 20) {
+      await Promise.all(ids.slice(offset, offset + 20).map(uid => dbRequest(`users/${encodeURIComponent(uid)}/gameSave`, env, "DELETE")));
+    }
+    return json({ success: true, resetCount: ids.length });
+  }
   if (pathname === "/admin/players" && request.method === "GET") {
     const users = await dbRequest("users", env) || {};
     const ids = Object.keys(users);
