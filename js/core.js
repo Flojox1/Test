@@ -133,15 +133,19 @@ async function writeCloudSave() {
   }
   if (!result.committed) throw new Error('Bulut kaydı başka bir işlemle çakıştı; tekrar kaydedilecek.');
   // Keep a minimal public leaderboard projection in Firebase, not the private gameSave node.
-  try {
-    const db = getDatabase(app);
-    const profileSnap = await get(ref(db, `users/${uid}/profile/name`));
-    const publicName = String(profileSnap.val() || state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
-    await set(ref(db, `publicLeaderboard/${uid}`), {
-      uid, name: publicName, money: Number(state.money) || 0, updatedAt: Date.now()
-    });
-  } catch (error) {
-    console.warn('Firebase liderlik özeti güncellenemedi (güvenlik kuralı kontrol edilmeli):', error);
+  if (lastLeaderboardSyncMoney !== Number(state.money) || Date.now() - lastLeaderboardSyncAt >= 60000) {
+    try {
+      const db = getDatabase(app);
+      const profileSnap = await get(ref(db, `users/${uid}/profile/name`));
+      const publicName = String(profileSnap.val() || state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
+      await set(ref(db, `publicLeaderboard/${uid}`), {
+        uid, name: publicName, money: Number(state.money) || 0, updatedAt: Date.now()
+      });
+      lastLeaderboardSyncAt = Date.now();
+      lastLeaderboardSyncMoney = Number(state.money);
+    } catch (error) {
+      console.warn('Firebase liderlik özeti güncellenemedi (güvenlik kuralı kontrol edilmeli):', error);
+    }
   }
 }
 export function save() {
