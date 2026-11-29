@@ -82,14 +82,21 @@ function applySave(parsed) {
 // yankısını "yönetici değişikliği" sanıp yerel bakiyenin üzerine yazmasın diye tutulur
 // (aksi halde kayıttan hemen sonra yapılan harcama/maaş geri alınabiliyordu).
 const recentWrittenMoney = [];
+const MONEY_ECHO_TTL_MS = 10000;
+function pruneRecentMoney() {
+  const cutoff = Date.now() - MONEY_ECHO_TTL_MS;
+  while (recentWrittenMoney.length && recentWrittenMoney[0].at < cutoff) recentWrittenMoney.shift();
+}
 function rememberMoney(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return;
-  recentWrittenMoney.push(n);
-  if (recentWrittenMoney.length > 8) recentWrittenMoney.shift();
+  pruneRecentMoney();
+  recentWrittenMoney.push({ value: n, at: Date.now() });
+  if (recentWrittenMoney.length > 12) recentWrittenMoney.shift();
 }
 export function isOwnMoneyEcho(value) {
-  return recentWrittenMoney.includes(Number(value));
+  pruneRecentMoney();
+  return recentWrittenMoney.some(entry => entry.value === Number(value));
 }
 
 function cloudSaveUrl(uid, token) {
