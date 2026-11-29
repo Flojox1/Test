@@ -39,11 +39,11 @@ const GAME_WORKER = 'https://email.akar4dogukan.workers.dev';
 
 const tl = n => '₺' + Math.round(n).toLocaleString('tr-TR');
 
-async function requestGlobalTimeSettings(method = 'GET', changes = null) {
+async function requestGlobalTimeSettings(method = 'GET', changes = null, includeRole = false) {
   const auth = await getFirebaseAuth();
   if (!auth.currentUser) throw new Error('Oturum bulunamadı.');
   const token = await auth.currentUser.getIdToken();
-  const response = await fetch(GAME_WORKER + '/game/time-settings', {
+  const response = await fetch(GAME_WORKER + '/game/time-settings' + (includeRole ? '?role=1' : ''), {
     method,
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     ...(changes ? { body: JSON.stringify(changes) } : {})
@@ -57,7 +57,7 @@ function applyGlobalTimeSettings(settings) {
   const speed = [1, 2, 5, 10].includes(Number(settings.speed)) ? Number(settings.speed) : 1;
   const paused = settings.paused === true;
   const changed = state.speed !== speed || state.timePaused !== paused;
-  isModerator = settings.isModerator === true;
+  if (typeof settings.isModerator === 'boolean') isModerator = settings.isModerator;
   window.florodIsModerator = isModerator;
   state.speed = speed;
   state.timePaused = paused;
@@ -1832,7 +1832,7 @@ function startInterval() {
 export async function init(uid) {
   let timeSettings = { speed: 1, paused: false, isModerator: false };
   try {
-    timeSettings = await requestGlobalTimeSettings();
+    timeSettings = await requestGlobalTimeSettings('GET', null, true);
   } catch (error) {
     console.warn('Ortak oyun saati ayarı alınamadı:', error);
   }
@@ -1869,7 +1869,7 @@ export async function init(uid) {
   if (globalTimePollTimer) clearInterval(globalTimePollTimer);
   globalTimePollTimer = setInterval(() => {
     if (!document.hidden) refreshGlobalTimeSettings().catch(error => console.warn('Ortak oyun saati güncellenemedi:', error));
-  }, 2500);
+  }, 60000);
   window.addEventListener('beforeunload', save);
   initChat();
 }
