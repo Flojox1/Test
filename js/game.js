@@ -39,10 +39,6 @@ let globalTimeUnsubscribe = null;
 const GAME_WORKER = 'https://email.akar4dogukan.workers.dev';
 
 const tl = n => '₺' + Math.round(n).toLocaleString('tr-TR');
-const FIRST_UPGRADE_TICKS = 60 * 12;
-const NEXT_UPGRADE_TICKS = 50 * 12;
-function upgradeWaitTicks(c){return Math.max(0,Number(c?.upgradeReadyAtTick ?? FIRST_UPGRADE_TICKS)-Number(state.tickCount||0));}
-function formatUpgradeWait(t){const sec=Math.ceil(t/Math.max(1,Number(state.speed)||1));const min=Math.floor(sec/60);return min?min+' dk '+(sec%60)+' sn':sec+' sn';}
 function recommendedMushroom(level){const climate=CONTAINER_LEVELS[level]?.climate||0;return Object.values(MUSHROOM_TYPES).filter(t=>Number(t.climateMin||0)<=climate).sort((a,b)=>Number(b.climateMin||0)-Number(a.climateMin||0))[0]?.name||'İstiridye Mantarı';}
 
 async function requestGlobalTimeSettings(method = 'GET', changes = null, includeRole = false) {
@@ -634,15 +630,12 @@ export function sellMushrooms(qty) {
 export function doUpgrade(containerId) {
   const cont = state.containers.find(c => Number(c.id) === Number(containerId));
   if (!cont) return;
-  const wait = upgradeWaitTicks(cont);
-  if (wait > 0) { alert('Bu konteyneri yükseltmek için ' + formatUpgradeWait(wait) + ' daha beklemelisin.'); return; }
   const next = Number(cont.level || 1) + 1;
   if (next >= CONTAINER_LEVELS.length) return;
   const lvl = CONTAINER_LEVELS[next];
   if (state.money < lvl.cost) { alert('Para yetersiz.'); return; }
   state.money -= lvl.cost;
   cont.level = next;
-  cont.upgradeReadyAtTick = Number(state.tickCount || 0) + NEXT_UPGRADE_TICKS;
   render(); save();
 }
 
@@ -1640,8 +1633,6 @@ export function openUpgradeModal(containerId) {
   }
 
   const canAfford = state.money >= next.cost;
-  const upgradeWait = upgradeWaitTicks(cont);
-  const upgradeReady = upgradeWait <= 0;
   const fmtShort = n => '₺' + fmt(n);
 
   modalEl.innerHTML = `
@@ -1667,9 +1658,9 @@ export function openUpgradeModal(containerId) {
       <div class="lbl">Maliyet</div>
       <div class="val ${canAfford?'':'poor'}">${fmtShort(next.cost)}</div>
     </div>
-    <div class="hint">${upgradeReady ? 'Yükseltme süresi tamamlandı.' : 'İlk yükseltme 60 oyun günü; sonraki yükseltmeler 10 oyun dakikası arayla açılır. Kalan: ' + formatUpgradeWait(upgradeWait)}</div>
-    <button class="btn btn-green" style="width:100%;margin-bottom:8px" data-action="doUpgrade" data-id="${cont.id}" ${canAfford && upgradeReady ? '' : 'disabled'}>
-      ${!upgradeReady ? 'Süre Dolmadı' : canAfford ? 'Yükselt' : 'Para Yetersiz'}
+    <div class="hint">${canAfford ? 'Yükseltme için gereken para hazır.' : 'Yükseltmek için ' + fmtShort(next.cost - state.money) + ' daha biriktirmelisin.'}</div>
+    <button class="btn btn-green" style="width:100%;margin-bottom:8px" data-action="doUpgrade" data-id="${cont.id}" ${canAfford ? '' : 'disabled'}>
+      ${canAfford ? 'Yükselt' : 'Para Yetersiz'}
     </button>
     <button class="close" id="modalClose">İptal</button>
   `;
