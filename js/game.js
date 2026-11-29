@@ -724,6 +724,8 @@ function updateLiveContainerView() {
 
 /* ---------- ÜRETİM ---------- */
 export function renderUretim() {
+  // Sığınak açıkken üretim ekranının yeniden çizilmesi sığınak görünümünü ezmesin.
+  if (isShelterPageOpen()) return;
   if (uretimView === 'container' && viewingContainerId != null) {
     const cont = state.containers.find(c => c.id === viewingContainerId);
     if (!cont) { uretimView = 'list'; viewingContainerId = null; return renderUretim(); }
