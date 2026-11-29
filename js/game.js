@@ -1909,9 +1909,11 @@ export async function init(uid) {
   } catch (error) { console.warn('Canlı bakiye bağlantısı kurulamadı:', error); }
   render();
   setupEvents();
+  updateFirstGrowTutorial();
   showOfflineSummary(offlineTicks);
   startInterval();
   setInterval(() => renderLive(), 250);
+  setInterval(() => updateFirstGrowTutorial(), 1200);
   setInterval(() => save(), 5000);
   if (globalTimePollTimer) clearInterval(globalTimePollTimer);
   if (globalTimeUnsubscribe) globalTimeUnsubscribe();
@@ -1931,6 +1933,74 @@ export async function init(uid) {
   }).catch(error => console.warn('Oyun saati Firebase bağlantısı kurulamadı:', error));
   window.addEventListener('beforeunload', save);
   initChat();
+}
+
+
+/* ---------- İLK ÜRETİM TUTORIAL'I ---------- */
+let tutorialPanel = null;
+let tutorialLastStep = -1;
+function ensureTutorialPanel() {
+  if (tutorialPanel) return tutorialPanel;
+  const style = document.createElement('style');
+  style.textContent = `
+    #firstGrowTutorial{position:fixed;z-index:120;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(92vw,440px);padding:18px;background:rgba(17,19,17,.98);border:1px solid #b58b45;border-radius:14px;box-shadow:0 16px 55px #000b;color:#eee;font-family:Inter,sans-serif}
+    #firstGrowTutorial h3{font-family:Cinzel,serif;color:#e6c477;font-size:1rem;margin:0 28px 8px 0}
+    #firstGrowTutorial p{font-size:.82rem;line-height:1.55;color:#d0d0c8;margin:0 0 12px}
+    #firstGrowTutorial .tutorial-actions{display:flex;gap:8px;align-items:center}
+    #firstGrowTutorial button{border:1px solid #8d713f;border-radius:8px;padding:10px 12px;background:#755522;color:#fff;font-weight:700;cursor:pointer}
+    #firstGrowTutorial button.tutorial-skip{margin-left:auto;background:transparent;border-color:#555;color:#aaa;font-size:.72rem}
+    @media(max-width:480px){#firstGrowTutorial{bottom:calc(10px + env(safe-area-inset-bottom));padding:14px}}
+  `;
+  document.head.appendChild(style);
+  tutorialPanel = document.createElement('section');
+  tutorialPanel.id = 'firstGrowTutorial';
+  tutorialPanel.setAttribute('role','region');
+  tutorialPanel.setAttribute('aria-live','polite');
+  document.body.appendChild(tutorialPanel);
+  tutorialPanel.addEventListener('click', e => {
+    const btn=e.target.closest('[data-tutorial]');
+    if(!btn) return;
+    if(btn.dataset.tutorial==='skip'){
+      state.tutorial={active:false,completed:true,step:99};
+      save(); tutorialPanel.remove(); tutorialPanel=null; return;
+    }
+    const tab=btn.dataset.tab;
+    if(tab){
+      const tabButton=document.querySelector('.tab[data-tab="'+tab+'"]');
+      if(tabButton) tabButton.click();
+    }
+  });
+  return tutorialPanel;
+}
+function updateFirstGrowTutorial() {
+  const t=state.tutorial;
+  if(!t || t.active!==true || t.completed===true) {
+    if(tutorialPanel){tutorialPanel.remove();tutorialPanel=null;}
+    return;
+  }
+  const oysterBatches=(state.batches||[]).filter(b=>b && b.mushroomType==='oyster');
+  const first=oysterBatches[0];
+  let step=0, title='İlk üretimine başlayalım!', body='Önce pazara git. İstiridye mantarı üretimi için gereken malzemeleri satın al. Pazar ekranındaki tarif/malzeme listesini takip et.', tab='pazar';
+  if(first){
+    step=1; title='Güzel! Üretim başladı'; body='İlk istiridye partini oluşturdun. Parti aşamalarını takip et. Soğutma tamamlanıp “Misel ekimi bekliyor” yazınca partiyi aç ve misel ekimini yap.'; tab='uretim';
+    if(first.phase==='cooled'){
+      step=2; title='Misel ekimi zamanı'; body='İstiridye partin soğudu. Üretim ekranından partiyi açıp “Misel Ekle / Ekim Yap” işlemini gerçekleştir.'; tab='uretim';
+    } else if(first.phase==='ready'){
+      step=3; title='İlk hasadın hazır!'; body='Mantarların hasada hazır. Partiyi açıp “Hasat Et” düğmesine bas.'; tab='uretim';
+    } else if(first.phase==='spent' || (Number(state.stock?.oyster)||0)>0){
+      step=4; title='İlk istiridye mantarını yetiştirdin!'; body='Tebrikler! İlk üretimini tamamladın. Artık aynı adımları izleyerek üretime devam edebilirsin.'; tab='';
+    }
+  } else if(hasMaterialsForType('oyster')){
+    step=0; title='Malzemelerin hazır'; body='Şimdi Üretim sekmesine geç. Yeni üretim başlat düğmesine bas ve mantar türü olarak İstiridye Mantarı’nı seç.'; tab='uretim';
+  }
+  if(step===4){
+    t.active=false;t.completed=true;t.step=4;save();
+  } else {
+    t.step=step;
+    const panel=ensureTutorialPanel();
+    if(tutorialLastStep!==step){save();tutorialLastStep=step;}
+    panel.innerHTML='<h3>🍄 '+title+'</h3><p>'+body+'</p><div class="tutorial-actions">'+(tab?'<button type="button" data-tutorial="go" data-tab="'+tab+'">'+(tab==='pazar'?'Pazara Git':'Üretime Git')+'</button>':'')+'<button type="button" class="tutorial-skip" data-tutorial="skip">Eğitimi Atla</button></div>';
+  }
 }
 
 function getPhaseIcon(b) {
