@@ -201,7 +201,7 @@ function normalizeState() {
   // Eski sürümde otomatik eklenen Aksaray arsası da bu aşamada temizlenir.
   if (!state.empire.unlocked) state.plots = [];
   state.containers.forEach(c => {
-    if (!Number.isFinite(Number(c.upgradeReadyAtTick))) c.upgradeReadyAtTick = 60 * 12;
+    if (!Number.isFinite(Number(c.upgradeReadyAtTick))) c.upgradeReadyAtTick = Math.min(60 * 12, Number(state.tickCount || 0));
     if (!state.empire.unlocked || !c.plotId || !getProvince(c.plotId)) c.plotId = START_PLOT;
   });
 
