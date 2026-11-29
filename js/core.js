@@ -115,7 +115,7 @@ async function writeCloudSave() {
   // Reset durumu gameSave içindeki atomik sentinel üzerinden kontrol edilir; gameResetAt ayrıca okunmaz.
   // RTDB transaction prevents an old client save from overwriting an admin reset.
   const app = await getFirebaseApp();
-  const { getDatabase, ref, runTransaction } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
+  const { getDatabase, ref, runTransaction, get, set } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
   let resetDetected = false;
   const result = await runTransaction(ref(getDatabase(app), `users/${uid}/gameSave`), current => {
     if (current && current.schemaVersion === 0 && Number(current.resetAt) !== activeSaveResetAt) {
@@ -132,18 +132,16 @@ async function writeCloudSave() {
     return;
   }
   if (!result.committed) throw new Error('Bulut kaydı başka bir işlemle çakıştı; tekrar kaydedilecek.');
-  // Public leaderboard is a minimal projection; never expose private gameSave/profile records.
-  if (lastLeaderboardSyncMoney !== Number(state.money) || Date.now() - lastLeaderboardSyncAt >= 60000) {
-    try {
-      const syncResponse = await fetch('https://email.akar4dogukan.workers.dev/game/leaderboard-sync', {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
-      });
-      if (syncResponse.ok) {
-        lastLeaderboardSyncAt = Date.now();
-        lastLeaderboardSyncMoney = Number(state.money);
-      } else console.warn('Liderlik verisi güncellenemedi:', syncResponse.status);
-    } catch (error) { console.warn('Liderlik verisi güncellenemedi:', error); }
+  // Keep a minimal public leaderboard projection in Firebase, not the private gameSave node.
+  try {
+    const db = getDatabase(app);
+    const profileSnap = await get(ref(db, `users/${uid}/profile/name`));
+    const publicName = String(profileSnap.val() || state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
+    await set(ref(db, `publicLeaderboard/${uid}`), {
+      uid, name: publicName, money: Number(state.money) || 0, updatedAt: Date.now()
+    });
+  } catch (error) {
+    console.warn('Firebase liderlik özeti güncellenemedi (güvenlik kuralı kontrol edilmeli):', error);
   }
 }
 export function save() {
