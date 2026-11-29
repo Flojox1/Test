@@ -16,6 +16,9 @@ let chatOpen = false, unread = 0, myUid = '', isModerator = false, globalChatEna
 export function isChatOpen(){return chatOpen;}
 export function closeChat(){if(!chatOpen)return false;chatOpen=false;chatPanel.classList.remove('open');refreshBadge();return true;}
 let myName = '';
+let loadChatAvatar = null;
+const chatAvatarCache = new Map();
+const chatAvatarRequests = new Map();
 let firstLoad = true;
 function parseModerationDuration(value){const raw=String(value||'').trim().toLowerCase();if(!raw)return 0;const re=/([0-9]+)[ ]*([dsghay])/g;let total=0,m;const units={d:60000,s:3600000,g:86400000,h:604800000,a:2592000000,y:31536000000};while((m=re.exec(raw)))total+=Number(m[1])*units[m[2]];if(!total||raw.replace(re,'').replace(/[ ,]+/g,'')!=='')return 0;return Number.isSafeInteger(total)&&total<=315360000000?total:0;}
 function closePlayerPopup(){document.getElementById('chatPlayerPopup')?.remove();}
@@ -37,6 +40,15 @@ chatToggle.addEventListener('click', () => {
 });
 chatClose.addEventListener('click', closeChat);
 
+function applyChatAvatar(element,value){
+  if(!element?.isConnected) return;
+  if(value){
+    const img=document.createElement('img');img.className='msg-avatar-image';img.alt='';img.loading='lazy';img.src=value;
+    img.onerror=()=>{img.remove();element.textContent='👤';};
+    element.replaceChildren(img);element.classList.add('has-photo');
+  }else{element.classList.remove('has-photo');element.textContent='👤';}
+}
+
 function addMessage(msg, isSelf, messageId) {
   const empty = chatMessages.querySelector('.chat-empty');
   if (empty) empty.remove();
@@ -48,7 +60,18 @@ function addMessage(msg, isSelf, messageId) {
   const who = document.createElement('span');
   who.className = msg.system === true ? 'who msg-system-title' : 'who chat-profile-link';
   who.textContent = msg.system === true ? (msg.name || '⚖️ MODERASYON') : ((msg.isMod ? '[MOD] ' : '') + (msg.name || (isSelf ? myName : 'Anonim')));
-  if(msg.system !== true){who.dataset.profileUid=msg.uid||msg.userId||msg.senderUid||'';who.dataset.profileName=msg.name||'';who.setAttribute('role','button');who.tabIndex=0;}
+  const senderUid = msg.uid || msg.userId || msg.senderUid || '';
+  if(msg.system !== true){who.dataset.profileUid=senderUid;who.dataset.profileName=msg.name||'';who.setAttribute('role','button');who.tabIndex=0;}
+  const head = document.createElement('div');
+  head.className = 'msg-head';
+  if(msg.system !== true){
+    const avatar = document.createElement('span');
+    avatar.className = 'msg-avatar-fallback';
+    avatar.textContent = '👤';
+    avatar.setAttribute('aria-hidden','true');
+    if(senderUid) avatar.dataset.uid=senderUid;
+    head.append(avatar,who);
+  } else head.appendChild(who);
   const body = document.createElement('div');
   body.className = 'body';
   body.textContent = msg.text || '';
@@ -56,8 +79,9 @@ function addMessage(msg, isSelf, messageId) {
   time.className = 'time';
   const d = new Date(msg.ts || Date.now());
   time.textContent = d.getHours().toString().padStart(2,'0') + ':' + d.getMinutes().toString().padStart(2,'0');
-  div.appendChild(who); div.appendChild(body); div.appendChild(time);
+  div.appendChild(head); div.appendChild(body); div.appendChild(time);
   chatMessages.appendChild(div);
+  if(msg.system !== true && senderUid && loadChatAvatar){const avatar=div.querySelector('.msg-avatar-fallback');loadChatAvatar(senderUid,avatar);}
   if (!firstLoad && !chatOpen && !isSelf) { unread++; refreshBadge(); }
   chatMessages.scrollTop = chatMessages.scrollHeight;
 }
@@ -76,6 +100,19 @@ export async function initChat() {
     const { getDatabase, ref, push, onChildAdded, onChildRemoved, query, limitToLast, get, onValue } =
       await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js");
     const db = getDatabase(app);
+    loadChatAvatar = async (uid, element) => {
+      if(!uid || !element) return;
+      if(chatAvatarCache.has(uid)){applyChatAvatar(element,chatAvatarCache.get(uid));return;}
+      let request=chatAvatarRequests.get(uid);
+      if(!request){
+        request=get(ref(db, `users/${uid}/profile/avatarDataUrl`))
+          .then(snap=>{const value=typeof snap.val()==='string'?snap.val():'';chatAvatarCache.set(uid,value);return value;})
+          .catch(error=>{console.warn('Sohbet profil fotoğrafı alınamadı:',error);chatAvatarCache.set(uid,'');return '';})
+          .finally(()=>chatAvatarRequests.delete(uid));
+        chatAvatarRequests.set(uid,request);
+      }
+      applyChatAvatar(element,await request);
+    };
     const refreshOnlineCount = async () => {
       if (!chatOnlineCount || !auth.currentUser) return;
       try {
@@ -96,7 +133,13 @@ export async function initChat() {
     window.addEventListener('pagehide', () => clearInterval(onlineCountTimer), { once: true });
     const profile = await get(ref(db, `users/${auth.currentUser.uid}/profile`));
     myUid=auth.currentUser.uid;myName=profile.val()?.name||'Oyuncu';
-    window.addEventListener('florod-profile-updated',event=>{if(event.detail?.name)myName=String(event.detail.name);});
+    window.addEventListener('florod-profile-updated',event=>{
+      if(event.detail?.name)myName=String(event.detail.name);
+      if(event.detail?.avatarDataUrl!==undefined){
+        const avatar=String(event.detail.avatarDataUrl||'');chatAvatarCache.set(myUid,avatar);
+        chatMessages.querySelectorAll(`.msg-avatar-fallback[data-uid="${CSS.escape(myUid)}"]`).forEach(element=>applyChatAvatar(element,avatar));
+      }
+    });
     let myMuted=false,myMuteRecord=null,muteEndedNotice='';
     let muteNotice=document.getElementById('chatRestrictionNotice');if(!muteNotice){muteNotice=document.createElement('div');muteNotice.id='chatRestrictionNotice';muteNotice.className='chat-restriction-notice';muteNotice.setAttribute('role','status');muteNotice.setAttribute('aria-live','polite');chatForm.insertAdjacentElement('afterend',muteNotice);}
     const formatDuration=ms=>{let minutes=Math.max(0,Math.ceil(ms/60000));const days=Math.floor(minutes/1440);minutes%=1440;const hours=Math.floor(minutes/60);minutes%=60;return [days?days+' gün':'',hours?hours+' saat':'',minutes?minutes+' dakika':''].filter(Boolean).join(' ')||'1 dakikadan az';};
@@ -108,7 +151,7 @@ export async function initChat() {
     };
     onValue(ref(db,`users/${myUid}/chatRestriction`),snap=>{const wasMuted=myMuted;myMuteRecord=snap.val();const expired=!!myMuteRecord&&myMuteRecord!==true&&Number(myMuteRecord.until)>0&&Number(myMuteRecord.until)<=Date.now();myMuted=!!myMuteRecord&&!expired&&(myMuteRecord===true||!Number(myMuteRecord.until)||Number(myMuteRecord.until)>Date.now());if(myMuted)muteEndedNotice='';else if(expired)muteEndedNotice='Susturma süren doldu. Artık sohbette mesaj yazabilirsin.';else if(wasMuted)muteEndedNotice='Susturman kaldırıldı. Artık sohbette mesaj yazabilirsin.';refreshComposer();},error=>console.warn('Firebase susturma bilgisi okunamadı:',error));
     setInterval(()=>{if(myMuted&&myMuteRecord&&myMuteRecord!==true&&Number(myMuteRecord.until)>0&&Number(myMuteRecord.until)<=Date.now()){myMuted=false;muteEndedNotice='Susturma süren doldu. Artık sohbette mesaj yazabilirsin.';refreshComposer();}},1000);
-    const style=document.createElement('style');style.textContent='.chat-mod-actions{display:flex;gap:6px;margin-top:6px}.chat-mod-actions button{font-size:11px;padding:4px 8px;border-radius:6px;border:1px solid #744;background:#321;color:#fff}.chat-mod-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px 12px;border-top:1px solid rgba(255,255,255,.08)}.chat-mod-toolbar[hidden]{display:none!important}.chat-mod-toolbar span{font-size:11px;color:#d8b35b;font-weight:bold}.chat-mod-toolbar button{background:#563f18;color:#fff;border:1px solid #9b7831;padding:9px 14px;border-radius:8px;min-height:38px} .msg-system{border:1px solid rgba(218,174,78,.42);background:linear-gradient(110deg,rgba(94,60,20,.35),rgba(28,25,15,.9));padding:9px 11px;border-radius:9px;margin:8px 0}.msg-system-title{color:#e8c56a!important;font-size:.68rem!important;letter-spacing:1.3px!important}.msg-system .body{color:#f3e7c7;font-weight:600}.chat-restriction-notice{white-space:normal;overflow-wrap:anywhere;padding:8px 12px;color:#ffb4a8;background:rgba(120,35,25,.22);border-top:1px solid rgba(255,130,100,.22);font-size:12px;line-height:1.5}.chat-restriction-notice[hidden]{display:none!important}';document.head.appendChild(style);
+    const style=document.createElement('style');style.textContent='.msg-head{display:flex;align-items:center;gap:7px;min-height:28px}.msg-avatar-fallback{width:25px;height:25px;flex:0 0 25px;display:grid;place-items:center;border-radius:50%;overflow:hidden;background:#252b20;border:1px solid #566247;font-size:13px}.msg-avatar-fallback.has-photo{background:transparent}.msg-avatar-image{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}.msg-head .who{margin:0;min-width:0}'+'.chat-mod-actions{display:flex;gap:6px;margin-top:6px}.chat-mod-actions button{font-size:11px;padding:4px 8px;border-radius:6px;border:1px solid #744;background:#321;color:#fff}.chat-mod-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px 12px;border-top:1px solid rgba(255,255,255,.08)}.chat-mod-toolbar[hidden]{display:none!important}.chat-mod-toolbar span{font-size:11px;color:#d8b35b;font-weight:bold}.chat-mod-toolbar button{background:#563f18;color:#fff;border:1px solid #9b7831;padding:9px 14px;border-radius:8px;min-height:38px} .msg-system{border:1px solid rgba(218,174,78,.42);background:linear-gradient(110deg,rgba(94,60,20,.35),rgba(28,25,15,.9));padding:9px 11px;border-radius:9px;margin:8px 0}.msg-system-title{color:#e8c56a!important;font-size:.68rem!important;letter-spacing:1.3px!important}.msg-system .body{color:#f3e7c7;font-weight:600}.chat-restriction-notice{white-space:normal;overflow-wrap:anywhere;padding:8px 12px;color:#ffb4a8;background:rgba(120,35,25,.22);border-top:1px solid rgba(255,130,100,.22);font-size:12px;line-height:1.5}.chat-restriction-notice[hidden]{display:none!important}';document.head.appendChild(style);
     async function modAction(payload){const token=await auth.currentUser.getIdToken(),response=await fetch('https://email.akar4dogukan.workers.dev/mod/chat-action',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Moderasyon işlemi başarısız.');return result;}
     try{
       const status=await modAction({action:'status'});
