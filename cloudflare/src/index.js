@@ -224,7 +224,7 @@ async function requireModerator(request,env){
 }
 function restrictionActive(record){if(record===true)return true;if(!record||typeof record!=="object")return false;return !Number.isFinite(Number(record.until))||Number(record.until)>Date.now();}
 async function handleChatSend(request,env){
- const token=request.headers.get("Authorization")?.replace(/^Bearer\\s+/i,"");if(!token)return json({error:"Oturum gerekli."},401);
+ const token=request.headers.get("Authorization")?.replace(/^Bearer\s+/i,"");if(!token)return json({error:"Oturum gerekli."},401);
  const user=await verifyFirebaseToken(token,env),body=await request.json().catch(()=>({}));
  const isMod=user.uid===ADMIN_UID||(await dbRequest("moderators/"+encodeURIComponent(user.uid),env))===true;
  if(!user.emailVerified&&!isMod)return json({error:"Doğrulanmış hesap gerekli."},403);
