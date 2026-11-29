@@ -39,6 +39,11 @@ let globalTimeUnsubscribe = null;
 const GAME_WORKER = 'https://email.akar4dogukan.workers.dev';
 
 const tl = n => '₺' + Math.round(n).toLocaleString('tr-TR');
+const FIRST_UPGRADE_TICKS = 60 * 12;
+const NEXT_UPGRADE_TICKS = 50 * 12;
+function upgradeWaitTicks(c){return Math.max(0,Number(c?.upgradeReadyAtTick ?? FIRST_UPGRADE_TICKS)-Number(state.tickCount||0));}
+function formatUpgradeWait(t){const sec=Math.ceil(t/Math.max(1,Number(state.speed)||1));const min=Math.floor(sec/60);return min?min+' dk '+(sec%60)+' sn':sec+' sn';}
+function recommendedMushroom(level){const climate=CONTAINER_LEVELS[level]?.climate||0;return Object.values(MUSHROOM_TYPES).filter(t=>Number(t.climateMin||0)<=climate).sort((a,b)=>Number(b.climateMin||0)-Number(a.climateMin||0))[0]?.name||'İstiridye Mantarı';}
 
 async function requestGlobalTimeSettings(method = 'GET', changes = null, includeRole = false) {
   const auth = await getFirebaseAuth();
@@ -627,14 +632,17 @@ export function sellMushrooms(qty) {
 
 /* ---------- KONTEYNER ---------- */
 export function doUpgrade(containerId) {
-  const cont = state.containers.find(c => c.id === containerId);
+  const cont = state.containers.find(c => Number(c.id) === Number(containerId));
   if (!cont) return;
-  const next = cont.level + 1;
+  const wait = upgradeWaitTicks(cont);
+  if (wait > 0) { alert('Bu konteyneri yükseltmek için ' + formatUpgradeWait(wait) + ' daha beklemelisin.'); return; }
+  const next = Number(cont.level || 1) + 1;
   if (next >= CONTAINER_LEVELS.length) return;
   const lvl = CONTAINER_LEVELS[next];
   if (state.money < lvl.cost) { alert('Para yetersiz.'); return; }
   state.money -= lvl.cost;
   cont.level = next;
+  cont.upgradeReadyAtTick = Number(state.tickCount || 0) + NEXT_UPGRADE_TICKS;
   render(); save();
 }
 
@@ -658,7 +666,7 @@ export function buyNewContainer(plotId, districtId = null, districtName = null) 
   if (!confirm(`${locationText} için yeni konteyner açmak üzere ${fmtMoney(NEW_CONTAINER_COST)} ödenecek.`)) return;
   state.money -= NEW_CONTAINER_COST;
   const newId = Math.max(...state.containers.map(c => c.id), 0) + 1;
-  state.containers.push({ id: newId, level: 1, plotId: prov.plate, ...(districtId != null ? { districtId: Number(districtId), districtName } : {}) });
+  state.containers.push({ id: newId, level: 1, upgradeReadyAtTick: Number(state.tickCount || 0) + FIRST_UPGRADE_TICKS, plotId: prov.plate, ...(districtId != null ? { districtId: Number(districtId), districtName } : {}) });
   state.availableMasters.push(
     generateMaster('inoculate'), generateMaster('inoculate'),
     generateMaster('harvest'), generateMaster('harvest')
@@ -750,22 +758,11 @@ async function loadLeaderboardData() {
     const auth=await getFirebaseAuth();if(!auth.currentUser)throw new Error('Oturum bulunamadı.');
     const app=await getFirebaseApp();
     const { getDatabase, ref, get } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
-    let players=[];
-    try {
-      const snapshot=await get(ref(getDatabase(app),'publicLeaderboard'));
-      const rows=snapshot.val()||{};
-      players=Object.values(rows).filter(p=>p&&p.uid&&Number.isFinite(Number(p.money)))
-        .sort((a,b)=>Number(b.money)-Number(a.money)||String(a.name||'').localeCompare(String(b.name||''),'tr'))
-        .slice(0,100).map((p,index)=>({...p,rank:index+1}));
-      if(!players.length) throw new Error('Firebase liderlik listesi henüz boş.');
-    } catch(firebaseError) {
-      console.warn('Firebase liderlik listesi okunamadı; Worker yedeği deneniyor:',firebaseError);
-      const token=await auth.currentUser.getIdToken();
-      const response=await fetch('https://email.akar4dogukan.workers.dev/game/leaderboard',{headers:{Authorization:'Bearer '+token}});
-      const result=await response.json().catch(()=>({}));
-      if(!response.ok) throw new Error(result.error||'Liderlik tablosu alınamadı.');
-      players=Array.isArray(result.players)?result.players:[];
-    }
+    const snapshot=await get(ref(getDatabase(app),'publicLeaderboard'));
+    const rows=snapshot.val()||{};
+    const players=Object.values(rows).filter(p=>p&&p.uid&&Number.isFinite(Number(p.money)))
+      .sort((a,b)=>Number(b.money)-Number(a.money)||String(a.name||'').localeCompare(String(b.name||''),'tr'))
+      .slice(0,100).map((p,index)=>({...p,rank:index+1}));
     if(activeTab!=='leaderboard')return;
     const myRank=players.find(p=>p.uid===auth.currentUser.uid)?.rank||null;
     const totalPlayers=players.length;
@@ -1033,7 +1030,7 @@ function renderContainerView(cont) {
       <div class="hint">
         Substrat: <b>${active}/${lvl.capacity} kg</b> ·
         Slot: <b>${activeBatches.length}/${slotCount}</b> ·
-        İklim: <b>%${Math.round(lvl.climate*100)}</b>
+        İklim: <b>%${Math.round(lvl.climate*100)}</b> · İklimine en uygun: <b>${recommendedMushroom(cont.level)}</b>
       </div>
 
       <div class="slot-grid" id="slotGrid">
@@ -1643,6 +1640,8 @@ export function openUpgradeModal(containerId) {
   }
 
   const canAfford = state.money >= next.cost;
+  const upgradeWait = upgradeWaitTicks(cont);
+  const upgradeReady = upgradeWait <= 0;
   const fmtShort = n => '₺' + fmt(n);
 
   modalEl.innerHTML = `
@@ -1668,8 +1667,9 @@ export function openUpgradeModal(containerId) {
       <div class="lbl">Maliyet</div>
       <div class="val ${canAfford?'':'poor'}">${fmtShort(next.cost)}</div>
     </div>
-    <button class="btn btn-green" style="width:100%;margin-bottom:8px" data-action="doUpgrade" data-id="${cont.id}" ${canAfford?'':'disabled'}>
-      ${canAfford ? 'Yükselt' : 'Para Yetersiz'}
+    <div class="hint">${upgradeReady ? 'Yükseltme süresi tamamlandı.' : 'İlk yükseltme 60 oyun günü; sonraki yükseltmeler 10 oyun dakikası arayla açılır. Kalan: ' + formatUpgradeWait(upgradeWait)}</div>
+    <button class="btn btn-green" style="width:100%;margin-bottom:8px" data-action="doUpgrade" data-id="${cont.id}" ${canAfford && upgradeReady ? '' : 'disabled'}>
+      ${!upgradeReady ? 'Süre Dolmadı' : canAfford ? 'Yükselt' : 'Para Yetersiz'}
     </button>
     <button class="close" id="modalClose">İptal</button>
   `;
