@@ -58,6 +58,7 @@ function applyGlobalTimeSettings(settings) {
   const paused = settings.paused === true;
   const changed = state.speed !== speed || state.timePaused !== paused;
   isModerator = settings.isModerator === true;
+  window.florodIsModerator = isModerator;
   state.speed = speed;
   state.timePaused = paused;
   if (changed) startInterval();
@@ -289,6 +290,16 @@ const tabContent = document.getElementById('tabContent');
 const modalBack = document.getElementById('modalBack');
 const modalEl = document.getElementById('modal');
 
+function showOfflineSummary(offlineTicks) {
+  if (!(offlineTicks > 0)) return;
+  const days = offlineTicks / 12;
+  const fullDays = Math.floor(days);
+  const hours = Math.floor((days - fullDays) * 24);
+  modalEl.innerHTML = `<div class="section-head"><h2>Tekrar Hoş Geldin!</h2></div><div class="container-card"><div style="font-size:2.2rem;text-align:center;margin:12px 0">🌅</div><h3 style="text-align:center">Sen yokken ${days.toFixed(1).replace('.', ',')} oyun günü geçti</h3><p class="hint" style="text-align:center">${fullDays} tam gün${hours ? ` ${hours} saat` : ''} boyunca üretim ve oyun dünyası ilerledi.</p><p style="text-align:center;color:var(--gold);font-weight:800">Şu an ${Number(state.day || 1)}. gündesin.</p><button class="btn btn-green" id="offlineSummaryClose" style="width:100%;margin-top:12px">Oyuna Devam Et</button></div>`;
+  modalBack.classList.add('on');
+  document.getElementById('offlineSummaryClose')?.addEventListener('click', closeModal, { once: true });
+}
+
 /* ---------- ADVANCE STATE ---------- */
 export function advanceState() {
   if (state.timePaused === true) return;
@@ -323,6 +334,9 @@ export function advanceState() {
   });
 
   processMasters();
+  // Depo kapasitesi dolduğu anda tüm mantar stokunu otomatik sat.
+  const capacity = totalStorageCap();
+  if (capacity > 0 && storageUsed() >= capacity) sellFromStock(storageUsed());
 }
 
 /* ---------- PHASE ---------- */
@@ -1826,6 +1840,7 @@ export async function init(uid) {
   state.speed = [1, 2, 5, 10].includes(Number(timeSettings.speed)) ? Number(timeSettings.speed) : 1;
   state.timePaused = timeSettings.paused === true;
   isModerator = timeSettings.isModerator === true;
+  window.florodIsModerator = isModerator;
   // Çevrimdışı ilerlemeyi normal oyun tickleriyle uygula; gün, maaş,
   // üretim, usta ve sığınak sistemleri de aynı şekilde ilerlesin.
   for (let tick = 0; tick < offlineTicks; tick++) advanceState();
@@ -1846,6 +1861,7 @@ export async function init(uid) {
   } catch (error) { console.warn('Canlı bakiye bağlantısı kurulamadı:', error); }
   render();
   setupEvents();
+  showOfflineSummary(offlineTicks);
   startInterval();
   setInterval(() => renderLive(), 250);
   setInterval(() => save(), 5000);
