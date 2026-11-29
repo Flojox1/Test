@@ -7,7 +7,6 @@ import {
   hasMaterialsForType, consumeMaterialsForType, getRecipeForType,
   fmt, fmtMoney, generateMaster,
   computeDuration, currentContamRisk, getSpeedMultiplier,
-  advanceOffline,
   addMushroom, sellFromStock, getTypeSalePrice, getTypeBasePrice,
   climateYieldMult, estimateContamRisk,
   ownsPlot, plotContainers
