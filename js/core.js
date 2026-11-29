@@ -8,7 +8,7 @@ import {
 } from './data.js';
 import { START_PLOT, getProvince } from './plots.js';
 import { firebaseConfig } from './config.js';
-import { getFirebaseAuth } from './firebase.js';
+import { getFirebaseApp, getFirebaseAuth } from './firebase.js';
 
 /* ---------- YARDIMCI: BOŞ DURUM ---------- */
 function freshInventory() {
@@ -111,11 +111,9 @@ function cloudResetUrl(uid, token) {
 async function writeCloudSave() {
   const uid = activeSaveUid;
   if (!uid) return;
-
   const auth = await getFirebaseAuth();
   const user = auth.currentUser;
   if (!user || user.uid !== uid) return;
-
   const token = await user.getIdToken(true);
   const resetResponse = await fetch(cloudResetUrl(uid, token));
   if (!resetResponse.ok) throw new Error(`Kayıt sıfırlama kontrolü başarısız (${resetResponse.status}).`);
@@ -126,20 +124,26 @@ async function writeCloudSave() {
     setTimeout(() => window.location.reload(), 500);
     return;
   }
-  const payload = JSON.stringify(state);
-  rememberMoney(state.money);   // payload ile aynı anda (arada await yok), tutarlı
-  const response = await fetch(cloudSaveUrl(uid, token), {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: payload
-  });
-
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Bulut kayıt hatası (${response.status}): ${detail}`);
+  // RTDB transaction prevents an old client save from overwriting an admin reset.
+  const app = await getFirebaseApp();
+  const { getDatabase, ref, runTransaction } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
+  let resetDetected = false;
+  const result = await runTransaction(ref(getDatabase(app), `users/${uid}/gameSave`), current => {
+    if (current && current.schemaVersion === 0 && Number(current.resetAt) !== activeSaveResetAt) {
+      resetDetected = true;
+      return;
+    }
+    rememberMoney(state.money);
+    return JSON.parse(JSON.stringify(state));
+  }, { applyLocally: false });
+  if (resetDetected) {
+    activeSaveUid = null;
+    alert('Oyun kaydın yönetici tarafından sıfırlandı. Yeni kayıtla devam etmek için sayfa yenilenecek.');
+    setTimeout(() => window.location.reload(), 500);
+    return;
   }
+  if (!result.committed) throw new Error('Bulut kaydı başka bir işlemle çakıştı; tekrar kaydedilecek.');
 }
-
 export function save() {
   // Oyun kayıtları yalnızca Firebase hesabında tutulur.
   if (!activeSaveUid) return;
@@ -262,6 +266,12 @@ export async function load(uid, timeSettings = {}) {
   if (isValidSave(cloudSave) && cloudSave.schemaVersion === 2) {
     // Yalnızca güncel kayıt şemasına sahip bulut kaydı yüklenir.
     applySave(cloudSave);
+    activeSaveUid = uid;
+  } else if (cloudSave && cloudSave.schemaVersion === 0 && Number(cloudSave.resetAt) === activeSaveResetAt) {
+    Object.keys(state).forEach(k => delete state[k]);
+    Object.assign(state, makeFreshState());
+    refreshMasterPool();
+    refreshMarket();
     activeSaveUid = uid;
   } else if (cloudSave === null || isValidSave(cloudSave)) {
     // Yayına çıkış öncesi eski kayıt şemaları temiz başlangıca yükseltilir.
