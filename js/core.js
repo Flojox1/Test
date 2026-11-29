@@ -38,7 +38,7 @@ function makeFreshState() {
     stock: freshStock(),           // türe göre mantar stoku (kg)
     batches: [],
     plots: [],   // İlk mantar döneminde gerçek arsa sahipliği yoktur.
-    containers: [{ id: 1, level: 1, plotId: START_PLOT, upgradeReadyAtTick: 60 * 12 }], // Başlangıç üretim alanı; satın alınmış arsa değildir.
+    containers: [{ id: 1, level: 1, plotId: START_PLOT }], // Başlangıç üretim alanı; satın alınmış arsa değildir.
     masters: [],
     availableMasters: [],
     masterRestart: 'stop',
@@ -201,7 +201,6 @@ function normalizeState() {
   // Eski sürümde otomatik eklenen Aksaray arsası da bu aşamada temizlenir.
   if (!state.empire.unlocked) state.plots = [];
   state.containers.forEach(c => {
-    if (!Number.isFinite(Number(c.upgradeReadyAtTick))) c.upgradeReadyAtTick = Math.min(60 * 12, Number(state.tickCount || 0));
     if (!state.empire.unlocked || !c.plotId || !getProvince(c.plotId)) c.plotId = START_PLOT;
   });
 
