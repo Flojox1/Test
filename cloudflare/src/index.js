@@ -412,7 +412,7 @@ async function handleAdminApi(request, env, pathname) {
     const ids = Object.entries(users).filter(([, record]) => record && record.gameSave != null).map(([uid]) => uid);
     const resetAt = Date.now();
     for (let offset = 0; offset < ids.length; offset += 20) {
-      await Promise.all(ids.slice(offset, offset + 20).map(uid => dbRequest(`users/${encodeURIComponent(uid)}`, env, "PATCH", { gameSave: null, gameResetAt: resetAt })));
+      await Promise.all(ids.slice(offset, offset + 20).map(uid => dbRequest(`users/${encodeURIComponent(uid)}`, env, "PATCH", { gameSave: { schemaVersion: 0, resetAt }, gameResetAt: resetAt })));
     }
     return json({ success: true, resetCount: ids.length, resetAt });
   }
@@ -478,7 +478,8 @@ async function handleAdminApi(request, env, pathname) {
     } else if (body.action === "reset") {
       // gameResetAt da güncellenir: çevrimiçi oyuncunun istemcisi eski kaydı geri yazmasın,
       // sıfırlamayı fark edip sayfayı yenilesin (toplu sıfırlamayla aynı mekanizma).
-      await dbRequest(`users/${encodeURIComponent(uid)}`, env, "PATCH", { gameSave: null, gameResetAt: Date.now() });
+      const resetAt = Date.now();
+      await dbRequest(`users/${encodeURIComponent(uid)}`, env, "PATCH", { gameSave: { schemaVersion: 0, resetAt }, gameResetAt: resetAt });
     } else if (body.action === "ban" || body.action === "unban") {
       const banned = body.action === "ban";
       await dbRequest(`banned/${encodeURIComponent(uid)}`, env, banned ? "PUT" : "DELETE", banned ? true : undefined);
