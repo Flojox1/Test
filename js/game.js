@@ -412,6 +412,15 @@ export function createBatch(method, containerId, mushroomType) {
   closeModal();
   render();
   save();
+  // İlk eğitim yalnızca sıcak su pastörizasyonuyla ilk partiyi başlatınca tamamlanır.
+  if (state.tutorial?.active === true && Number(state.tutorial.step) === 10) {
+    if (method !== 'hot') {
+      state.batches = state.batches.filter(batch => batch.id !== b.id);
+      state.money += m.cost;
+      return;
+    }
+    tutorialFinish();
+  }
 }
 
 export function inoculate(id, silent) {
@@ -1984,11 +1993,7 @@ function tutorialFindTarget(step){
     7:'#tabs .tab[data-tab="uretim"]',
     8:'.slot.empty[data-action="newBatchIn"]',
     9:'#modal .type-btn[data-type="oyster"]',
-    10:'#modal [data-action="createBatchIn"][data-type="oyster"]',
-    11:'.slot.filled[data-id="'+(state.tutorial?.batchId||'')+'"]',
-    12:modalBack.classList.contains('on')?'#modal [data-action="inoculateModal"]':'.slot.filled[data-id="'+(state.tutorial?.batchId||'')+'"]',
-    13:'.slot.filled[data-id="'+(state.tutorial?.batchId||'')+'"]',
-    14:modalBack.classList.contains('on')?'#modal [data-action="harvestModal"]':'.slot.filled[data-id="'+(state.tutorial?.batchId||'')+'"]'
+    10:'#modal .method[data-action="createBatchIn"][data-method="hot"]'
   };
   return document.querySelector(q[step]||'');
 }
@@ -2006,11 +2011,7 @@ function tutorialMessage(step){
   7:['8/10 · Üretime dön','Malzemeleri aldın! Şimdi Üretim sekmesine dokun.'],
   8:['9/10 · Üretim slotunu aç','Konteynerdeki boş slota yeniden dokun.'],
   9:['10/10 · İstiridye mantarını seç','Tür listesinden İstiridye Mantarı seçili olmalı. Aydınlık düğmeye dokun.'],
-  10:['11/14 · Üretimi başlat','Reçete tamam. Pastörizasyon yöntemlerinden aydınlık olan yönteme dokunarak ilk partini başlat.'],
-  11:['12/14 · Üretim başladı','Harika! Parti hazırlanıyor. Aşama tamamlanıp misel ekimine hazır olduğunda aynı slota dokun.'],
-  12:['13/14 · Misel ek','Soğuyan partiye 0,3 kg misel ekmek için bu düğmeye dokun. Ardından mantarın büyümesini bekle.'],
-  13:['Bekleme · Mantarın büyüsün','Misel eklendi! Parti büyümeye devam edecek. Hasada hazır olduğunda aydınlık partiye dokun.'],
-  14:['Son adım · Hasat et','İstiridye mantarın hazır. Hasat Et düğmesine dokunarak ilk hasadını tamamla.']
+  10:['10/10 · Sıcak su pastörizasyonunu seç','Pastörizasyon, saman gibi yetiştirme ortamındaki zararlı mikroorganizmaları azaltır. Sıcak su yöntemi samanı yaklaşık 60–70°C sıcak suda bekleterek uygulanır; başlangıç için basit ve ücretsizdir. Kireç banyosu, suya kireç ekleyerek yüksek pH ile çalışır ve daha uzun bekleme ister. Buhar yöntemi ısıyla daha kontrollü ve güçlü işlem sağlar; ekipman ve ek maliyet gerektirebilir, özellikle daha hassas/zengin karışımlarda tercih edilir. İstiridye mantarının saman reçetesi için şimdi yalnızca Sıcak Su seçeneğini kullanacağız.']
  };
  return messages[step]||messages[0];
 }
@@ -2032,12 +2033,7 @@ function updateFirstGrowTutorial(){
    if(inCart)step=6;
  }
  if(step===6&&Object.entries(TUTORIAL_RECIPE()).every(([k,v])=>(Number(state.inventory?.[k])||0)>=v))step=7;
- if(step===10&&first){state.tutorial.batchId=first.id;step=11;}
- if(first&&step===11&&first.phase==='cooled')step=12;
- if(first&&step===11&&first.phase==='ready')step=14;
- if(first&&step===12&&first.phase!=='cooled')step=13;
- if(first&&step===13&&first.phase==='ready')step=14;
- if(first&&Number(state.stock?.oyster)>0&&step===14){tutorialFinish();return;}
+
  if(step!==t.step){state.tutorial.step=step;save();}
  const [title,body,cta]=tutorialMessage(step);
  tutorialEnsureUI();
