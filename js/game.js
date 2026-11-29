@@ -1978,7 +1978,7 @@ function tutorialFindTarget(step){
     2:'.slot.empty[data-action="newBatchIn"]',
     3:'#recipeBox',
     4:'#tabs .tab[data-tab="pazar"]',
-    5:'.mat-list .mat',
+    5:'.mat-list',
     6:'.cart-box [data-action="cartBuy"]',
     7:'#tabs .tab[data-tab="uretim"]',
     8:'.slot.empty[data-action="newBatchIn"]',
@@ -2008,8 +2008,8 @@ function tutorialMessage(step){
   10:['11/14 · Üretimi başlat','Reçete tamam. Pastörizasyon yöntemlerinden aydınlık olan yönteme dokunarak ilk partini başlat.'],
   11:['12/14 · Üretim başladı','Harika! Parti hazırlanıyor. Aşama tamamlanıp misel ekimine hazır olduğunda aynı slota dokun.'],
   12:['13/14 · Misel ek','Soğuyan partiye 0,3 kg misel ekmek için bu düğmeye dokun. Ardından mantarın büyümesini bekle.'],
-  13:['14/14 · Hasat zamanı','İstiridye mantarın hazır olduğunda partiye dokunup Hasat Et düğmesine bas.'],
-  14:['Son adım · İlk hasat','İlk istiridye mantarını yetiştirdin. Tebrikler!']
+  13:['Bekleme · Mantarın büyüsün','Misel eklendi! Parti büyümeye devam edecek. Hasada hazır olduğunda aydınlık partiye dokun.'],
+  14:['Son adım · Hasat et','İstiridye mantarın hazır. Hasat Et düğmesine dokunarak ilk hasadını tamamla.']
  };
  return messages[step]||messages[0];
 }
@@ -2018,6 +2018,13 @@ function updateFirstGrowTutorial(){
  if(!t||t.active!==true||t.completed===true){tutorialClear();return;}
  let step=Number(t.step)||0;
  const first=(state.batches||[]).find(b=>b.mushroomType==='oyster');
+ if(step===0&&expandedPlots.has(START_PLOT))step=1;
+ if(step===1&&uretimView==='container')step=2;
+ if(step===2&&modalBack.classList.contains('on'))step=3;
+ if(step===4&&activeTab==='pazar')step=5;
+ if(step===7&&activeTab==='uretim')step=8;
+ if(step===8&&modalBack.classList.contains('on'))step=9;
+ if(step===9&&modalEl.querySelector('.type-btn[data-type="oyster"].btn-green'))step=10;
  if(step===2&&first)step=11;
  if(step===5){
    const recipe=TUTORIAL_RECIPE();
@@ -2027,10 +2034,9 @@ function updateFirstGrowTutorial(){
  if(step===6&&Object.entries(TUTORIAL_RECIPE()).every(([k,v])=>(Number(state.inventory?.[k])||0)>=v))step=7;
  if(step===10&&first){state.tutorial.batchId=first.id;step=11;}
  if(first&&step===11&&first.phase==='cooled')step=12;
- if(first&&step===11&&first.phase==='ready')step=13;
- if(first&&step===12&&first.phase!=='cooled')step=11;
+ if(first&&step===11&&first.phase==='ready')step=14;
+ if(first&&step===12&&first.phase!=='cooled')step=13;
  if(first&&step===13&&first.phase==='ready')step=14;
- if(first&&step===14&&first.phase!=='ready')step=13;
  if(first&&Number(state.stock?.oyster)>0&&step===14){tutorialFinish();return;}
  if(step!==t.step){state.tutorial.step=step;save();}
  const [title,body,cta]=tutorialMessage(step);
