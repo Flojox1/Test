@@ -35,6 +35,7 @@ let selectedPlate = null;          // Arsalar sekmesinde seçili il
 let leaderboardRefreshTimer = null;
 let isModerator = false;
 let globalTimePollTimer = null;
+let globalTimeUnsubscribe = null;
 const GAME_WORKER = 'https://email.akar4dogukan.workers.dev';
 
 const tl = n => '₺' + Math.round(n).toLocaleString('tr-TR');
@@ -769,20 +770,47 @@ async function loadLeaderboardData() {
 }
 async function startOnlinePresence(uid) {
   const auth=await getFirebaseAuth();
+  const app=await getFirebaseApp();
+  const { getDatabase, ref, set, remove, onDisconnect } =
+    await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
+  const db=getDatabase(app);
   const sessionId='tab_'+(crypto.randomUUID?crypto.randomUUID().replace(/-/g,''):Math.random().toString(36).slice(2)+Date.now().toString(36));
-  let timer=null,active=true,sending=false;
+  const path=ref(db,`presence/${uid}/${sessionId}`);
+  let timer=null,active=true,sending=false,directFirebase=true;
+  const workerPresence=async(action,keepalive=false)=>{
+    if(!auth.currentUser||auth.currentUser.uid!==uid)return;
+    const token=await auth.currentUser.getIdToken();
+    await fetch(GAME_WORKER+'/game/presence',{method:'POST',keepalive,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action,sessionId})});
+  };
   const sendPresence=async(action,keepalive=false)=>{
     if(sending||!auth.currentUser||auth.currentUser.uid!==uid)return;
     sending=true;
     try {
-      const token=await auth.currentUser.getIdToken();
-      await fetch('https://email.akar4dogukan.workers.dev/game/presence',{method:'POST',keepalive,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action,sessionId})});
-    } catch(error){console.warn('Çevrimiçi durumu güncellenemedi:',error);}
-    finally{sending=false;}
+      if(directFirebase) {
+        if(action==='leave') await remove(path);
+        else await set(path,{lastSeen:Date.now()});
+      } else await workerPresence(action,keepalive);
+    } catch(error) {
+      if(directFirebase) {
+        directFirebase=false;
+        console.warn('Firebase presence kuralları doğrudan yazmaya izin vermedi; Worker yedeğine geçiliyor:',error);
+        try { await workerPresence(action,keepalive); } catch(fallbackError) { console.warn('Çevrimiçi durumu güncellenemedi:',fallbackError); }
+      } else console.warn('Çevrimiçi durumu güncellenemedi:',error);
+    } finally { sending=false; }
   };
-  const start=()=>{if(timer)clearInterval(timer);active=true;sendPresence('heartbeat');timer=setInterval(()=>sendPresence('heartbeat'),120000);};
+  try {
+    await onDisconnect(path).remove();
+    await set(path,{lastSeen:Date.now()});
+  } catch(error) {
+    directFirebase=false;
+    console.warn('Firebase presence erişimi yok; Worker yedeği kullanılacak:',error);
+    await workerPresence('heartbeat').catch(err=>console.warn('Presence Worker yedeği başarısız:',err));
+  }
+  const startHeartbeat=()=>{if(timer)clearInterval(timer);active=true;sendPresence('heartbeat');timer=setInterval(()=>sendPresence('heartbeat'),120000);};
   const leave=()=>{if(!active)return;active=false;if(timer)clearInterval(timer);timer=null;sendPresence('leave',true);};
-  start();window.addEventListener('pagehide',leave);window.addEventListener('pageshow',()=>{if(!active)start();});
+  startHeartbeat();
+  window.addEventListener('pagehide',leave);
+  window.addEventListener('pageshow',()=>{if(!active)startHeartbeat();});
 }
 
 export function render() {
@@ -1831,10 +1859,22 @@ function startInterval() {
 /* ---------- INIT ---------- */
 export async function init(uid) {
   let timeSettings = { speed: 1, paused: false, isModerator: false };
+  // Yetki bilgisi hassas olduğu için Worker'dan alınır; ortak oyun saati Firebase'den okunur.
   try {
-    timeSettings = await requestGlobalTimeSettings('GET', null, true);
+    const roleResult = await requestGlobalTimeSettings('GET', null, true);
+    timeSettings.isModerator = roleResult.isModerator === true;
+    timeSettings = { ...timeSettings, ...roleResult };
   } catch (error) {
-    console.warn('Ortak oyun saati ayarı alınamadı:', error);
+    console.warn('Moderatör yetkisi Worker üzerinden alınamadı:', error);
+  }
+  try {
+    const app = await getFirebaseApp();
+    const { getDatabase, ref, get } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
+    const snap = await get(ref(getDatabase(app), 'settings/gameTime'));
+    if (snap.exists()) timeSettings = { ...timeSettings, ...snap.val() };
+  } catch (error) {
+    // Eski kurallar Firebase okumasına izin vermiyorsa Worker cevabıyla devam et.
+    console.warn('Ortak oyun saati Firebase üzerinden okunamadı; güvenli Worker yedeği kullanılacak:', error);
   }
   const offlineTicks = await load(uid, timeSettings);
   state.speed = [1, 2, 5, 10].includes(Number(timeSettings.speed)) ? Number(timeSettings.speed) : 1;
@@ -1867,9 +1907,21 @@ export async function init(uid) {
   setInterval(() => renderLive(), 250);
   setInterval(() => save(), 5000);
   if (globalTimePollTimer) clearInterval(globalTimePollTimer);
-  globalTimePollTimer = setInterval(() => {
-    if (!document.hidden) refreshGlobalTimeSettings().catch(error => console.warn('Ortak oyun saati güncellenemedi:', error));
-  }, 60000);
+  if (globalTimeUnsubscribe) globalTimeUnsubscribe();
+  globalTimePollTimer = null;
+  // Ayar değişiklikleri polling yerine Firebase gerçek zamanlı dinleyicisiyle alınır.
+  getFirebaseApp().then(async app => {
+    const { getDatabase, ref, onValue } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
+    globalTimeUnsubscribe = onValue(ref(getDatabase(app), 'settings/gameTime'), snap => {
+      if (snap.exists()) applyGlobalTimeSettings(snap.val());
+    }, error => {
+      console.warn('Oyun saati Firebase dinleyicisi kullanılamadı:', error);
+      // Yetki yoksa Worker yedeğini seyrek kullan.
+      if (!globalTimePollTimer) globalTimePollTimer = setInterval(() => {
+        if (!document.hidden) refreshGlobalTimeSettings().catch(err => console.warn('Ortak oyun saati güncellenemedi:', err));
+      }, 180000);
+    });
+  }).catch(error => console.warn('Oyun saati Firebase bağlantısı kurulamadı:', error));
   window.addEventListener('beforeunload', save);
   initChat();
 }
