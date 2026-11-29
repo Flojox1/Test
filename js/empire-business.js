@@ -1,8 +1,17 @@
-import { state, save } from './core.js';
+import { state, save, climateYieldMult } from './core.js';
 import { PROVINCES } from './provinces.js';
+import { BATCH_WEIGHT, CONTAINER_LEVELS, MUSHROOM_TYPES } from './data.js';
 
 const SHELTER_COST = 280000;
-const TUCO_POWDER_PRICE = 2000000;
+const FULL_SHELTER_POWDER_KG = 8 * 2 * 2 * 0.1 * 0.4;
+function getTucoPowderPrice() {
+  const maxLevel = CONTAINER_LEVELS[CONTAINER_LEVELS.length - 1];
+  const enoki = MUSHROOM_TYPES.enoki;
+  const batches = Math.floor(maxLevel.capacity / BATCH_WEIGHT);
+  const enokiYield = enoki.flushYield.reduce((sum, kg) => sum + Number(kg || 0), 0) * climateYieldMult('enoki', maxLevel.climate);
+  const fullContainerRevenue = batches * enokiYield * Number(enoki.fixedPrice || 0) * (1 + Number(maxLevel.priceBonus || 0));
+  return Math.round(fullContainerRevenue * 1.5 / FULL_SHELTER_POWDER_KG);
+}
 const TUCO_CHEMICAL_PRICE=8000;
 const TUCO_ITEMS={distillRack:{name:'Damıtma Rafı',icon:'⚗️',price:220000,unit:'adet'},distiller:{name:'Kristal Üretim Tezgâhı',icon:'🧪',price:350000,unit:'adet'},chimney:{name:'Baca',icon:'🏭',price:280000,unit:'adet'},chemical:{name:'Kimyasal',icon:'🧴',price:TUCO_CHEMICAL_PRICE,unit:'litre'}};
 let activeShelterPageId = null;
@@ -354,7 +363,7 @@ function deliverSample(id){const e=economy();if(e.mehmetSampleDelivered||Number(
 function sellToTuco(id){
  const e=economy(),kg=Math.round(Number(String(document.getElementById('tucoSellKg')?.value||'').replace(',','.'))*1000)/1000;
  if(!Number.isFinite(kg)||kg<=0||kg>Number(e.sihirliTozKg)+1e-9){alert('Geçerli bir toz miktarı gir.');return;}
- e.sihirliTozKg=+Math.max(0,Number(e.sihirliTozKg)-kg).toFixed(3);state.money+=Math.round(kg*TUCO_POWDER_PRICE);e.tucoSales=(Number(e.tucoSales)||0)+kg;save();visitTuco(id);
+ e.sihirliTozKg=+Math.max(0,Number(e.sihirliTozKg)-kg).toFixed(3);state.money+=Math.round(kg*getTucoPowderPrice());e.tucoSales=(Number(e.tucoSales)||0)+kg;save();visitTuco(id);
 }
 function completeTucoOrder(id,bypass=false){
  if(bypass&&window.florodIsModerator!==true){alert("Bypass yalnızca moderatörlere açıktır.");return;}
@@ -377,7 +386,7 @@ function visitTuco(id){
  const max=Number(e.sihirliTozKg)||0,initial=Math.min(1,max),orders=[{kg:80,money:0},{kg:100,money:10000000}],o=orders[e.tucoOrderIndex];
  const order=o?'<article class="container-card shelter-order"><span class="lvl">Tuco Siparişi '+(e.tucoOrderIndex+1)+'/2</span><h3>'+(e.tucoOrderIndex===0?'İlk Anlaşma':'Büyük Anlaşma')+'</h3><p>Tuco senden <b>'+o.kg+' kg toz</b>'+(o.money?' ve <b>₺'+o.money.toLocaleString('tr-TR')+'</b> istiyor.':' istiyor.')+'</p><p class="hint">Toz: '+Number(e.sihirliTozKg).toFixed(2)+' / '+o.kg+' kg · Para: ₺'+Number(state.money).toLocaleString('tr-TR')+'</p><div class="eb-actions"><button class="btn btn-green" data-shelter-action="tuco-order" data-container="'+id+'" '+(Number(e.sihirliTozKg)>=o.kg&&Number(state.money)>=o.money?'':'disabled')+'>Siparişi Teslim Et</button>'+(window.florodIsModerator===true?'<button class="btn btn-ghost" data-shelter-action="tuco-bypass" data-container="'+id+'">Bypass</button>':'')+'</div></article>':'<article class="container-card shelter-order"><h3>🤝 Anlaşma tamamlandı</h3><p>Tuco’nun özel malzeme kataloğu açıldı.</p></article>';
  const shop=e.tucoOrderIndex>=2?'<div class="container-card shelter-materials"><h3>Tuco · Özel Malzeme Pazarı</h3><p class="hint">Satın aldıkların bütün sığınaklarda ortak depoya eklenir.</p>'+Object.entries(TUCO_ITEMS).map(([key,item])=>'<div class="shelter-material-row"><span>'+item.icon+' <b>'+item.name+'</b><small>Depoda: '+Number(e.tucoInventory[key]||0)+' '+item.unit+' · Birim fiyat: ₺'+item.price.toLocaleString('tr-TR')+'</small></span><div class="shelter-buy-controls"><input class="shelter-qty" type="number" min="1" step="1" value="1" data-tuco-qty="'+key+'"><button class="btn btn-green" data-shelter-action="buy-tuco" data-item="'+key+'" data-container="'+id+'">Satın Al</button></div></div>').join('')+'</div>':'<div class="container-card"><h3>🔒 Özel katalog kilitli</h3><p class="hint">İki siparişi tamamlayınca damıtma rafı, üretim tezgâhı, baca ve kimyasal satın alabileceksin.</p></div>';
- root.innerHTML='<div class="section-head"><h2>Tuco Salamanca</h2><button class="btn btn-ghost" data-action="exitShelter" data-container="'+id+'">← Sığınağa Dön</button></div><div class="container-card"><h3>Toz Satışı</h3><p>Tozun kilosunu ₺'+TUCO_POWDER_PRICE.toLocaleString('tr-TR')+' üzerinden alıyorum.</p><p>Satışa hazır Sihirli Toz: <b>'+max.toFixed(3)+' kg</b></p><label>Satılacak miktar (kg)<input class="shelter-qty" id="tucoSellKg" type="number" min="0.001" max="'+max.toFixed(3)+'" step="0.001" value="'+initial.toFixed(3)+'"></label><p class="hint">Tahmini ödeme: <b id="tucoSellTotal">₺'+Math.round(initial*TUCO_POWDER_PRICE).toLocaleString('tr-TR')+'</b></p><button class="btn btn-green" data-shelter-action="sell-tuco" data-container="'+id+'" '+(max>=.001?'':'disabled')+'>Tuco’ya Sat</button></div>'+order+shop;
+ root.innerHTML='<div class="section-head"><h2>Tuco Salamanca</h2><button class="btn btn-ghost" data-action="exitShelter" data-container="'+id+'">← Sığınağa Dön</button></div><div class="container-card"><h3>Toz Satışı</h3><p>Tozun kilosunu ₺'+getTucoPowderPrice().toLocaleString('tr-TR')+' üzerinden alıyorum. Tam dolu bir sığınaktan elde edilen tozun toplam geliri, son seviye Enoki konteynerinin tam dolu satış gelirinin 1,5 katına göre hesaplanır.</p><p>Satışa hazır Sihirli Toz: <b>'+max.toFixed(3)+' kg</b></p><label>Satılacak miktar (kg)<input class="shelter-qty" id="tucoSellKg" type="number" min="0.001" max="'+max.toFixed(3)+'" step="0.001" value="'+initial.toFixed(3)+'"></label><p class="hint">Tahmini ödeme: <b id="tucoSellTotal">₺'+Math.round(initial*getTucoPowderPrice()).toLocaleString('tr-TR')+'</b></p><button class="btn btn-green" data-shelter-action="sell-tuco" data-container="'+id+'" '+(max>=.001?'':'disabled')+'>Tuco’ya Sat</button></div>'+order+shop;
 }
 export function updateShelterLive(){
  const root=document.getElementById('tabContent');if(!root||!root.querySelector('[data-shelter-slot]'))return;
@@ -478,7 +487,7 @@ export function initEmpireBusiness() {
   if (shelterEventsInitialized) return;
   shelterEventsInitialized = true;
 
-  document.addEventListener('input',event=>{if(event.target.id==='tucoSellKg'){const kg=Math.max(0,Number(String(event.target.value).replace(',','.'))||0),total=document.getElementById('tucoSellTotal');if(total)total.textContent='₺'+Math.round(kg*TUCO_POWDER_PRICE).toLocaleString('tr-TR');}});
+  document.addEventListener('input',event=>{if(event.target.id==='tucoSellKg'){const kg=Math.max(0,Number(String(event.target.value).replace(',','.'))||0),total=document.getElementById('tucoSellTotal');if(total)total.textContent='₺'+Math.round(kg*getTucoPowderPrice()).toLocaleString('tr-TR');}});
   document.addEventListener('change',event=>{const city=event.target.closest('[data-staff-city]');if(!city)return;const row=city.closest('[data-staff-row]'),select=row?.querySelector('[data-staff-container]');if(!select)return;const options=staffTargetContainers(row.querySelector('[data-shelter-action="assign-staff"]')?.dataset.staffId||'').filter(c=>Number(c.plotId)===Number(city.value));select.innerHTML='<option value="">Konteyner seç...</option>'+options.map(c=>'<option value="'+c.id+'">Konteyner #'+c.id+' · '+(c.districtName||'İlçe belirtilmemiş')+'</option>').join('');});
   document.addEventListener('change',event=>{const b=event.target.closest('[data-shelter-action="toggle-distill-auto"]');if(b)toggleDistillerAutoBuy(Number(b.dataset.container),b.dataset.rack,b.dataset.slot,b.checked);});
   document.addEventListener('click', event => {
