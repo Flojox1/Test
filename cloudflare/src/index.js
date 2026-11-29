@@ -296,6 +296,26 @@ async function handleGameApi(request, env, pathname) {
   if (!idToken) return json({ error: "Oturum gerekli." }, 401);
   const user = await verifyFirebaseToken(idToken, env);
   if (!user.emailVerified) return json({ error: "Doğrulanmış hesap gerekli." }, 403);
+  if (pathname === "/game/time-settings" && request.method === "GET") {
+    const [stored, moderatorRecord] = await Promise.all([
+      dbRequest("settings/gameTime", env),
+      dbRequest(`moderators/${encodeURIComponent(user.uid)}`, env)
+    ]);
+    const isModerator = user.uid === ADMIN_UID || moderatorRecord === true;
+    const speed = [1, 2, 5, 10].includes(Number(stored?.speed)) ? Number(stored.speed) : 1;
+    return json({ speed, paused: stored?.paused === true, isModerator });
+  }
+  if (pathname === "/game/time-settings" && request.method === "POST") {
+    const moderator = await requireModerator(request, env);
+    const body = await request.json().catch(() => ({}));
+    const current = await dbRequest("settings/gameTime", env) || {};
+    const speed = body.speed === undefined ? ([1, 2, 5, 10].includes(Number(current.speed)) ? Number(current.speed) : 1) : Number(body.speed);
+    const paused = body.paused === undefined ? current.paused === true : body.paused === true;
+    if (![1, 2, 5, 10].includes(speed)) return json({ error: "Oyun hızı 1x, 2x, 5x veya 10x olmalı." }, 400);
+    const updated = { speed, paused, updatedAt: Date.now(), updatedBy: moderator.uid };
+    await dbRequest("settings/gameTime", env, "PUT", updated);
+    return json({ ...updated, isModerator: true });
+  }
   if (pathname === "/game/presence" && request.method === "POST") {
     const body = await request.json().catch(() => ({}));
     const sessionId = String(body.sessionId || "");
@@ -322,10 +342,9 @@ async function handleGameApi(request, env, pathname) {
       .map(([uid, record]) => ({
         uid,
         name: String(record.profile?.name || record.gameSave.playerName || "İsimsiz oyuncu").trim().slice(0, 20) || "İsimsiz oyuncu",
-        money: Number(record.gameSave.money),
-        day: Math.max(1, Number(record.gameSave.day) || 1)
+        money: Number(record.gameSave.money)
       }))
-      .sort((a, b) => b.money - a.money || b.day - a.day || a.name.localeCompare(b.name, "tr"));
+      .sort((a, b) => b.money - a.money || a.name.localeCompare(b.name, "tr"));
     const myIndex = players.findIndex(player => player.uid === user.uid);
     return json({ players: players.slice(0, 100).map((player, index) => ({ ...player, rank: index + 1 })),
       myRank: myIndex < 0 ? null : myIndex + 1, totalPlayers: players.length });
