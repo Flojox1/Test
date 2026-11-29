@@ -129,7 +129,7 @@ export async function initChat() {
       }
     };
     await refreshOnlineCount();
-    const onlineCountTimer = setInterval(refreshOnlineCount, 15000);
+    const onlineCountTimer = setInterval(() => { if (!document.hidden) refreshOnlineCount(); }, 120000);
     window.addEventListener('pagehide', () => clearInterval(onlineCountTimer), { once: true });
     const profile = await get(ref(db, `users/${auth.currentUser.uid}/profile`));
     myUid=auth.currentUser.uid;myName=profile.val()?.name||'Oyuncu';
@@ -140,15 +140,16 @@ export async function initChat() {
         chatMessages.querySelectorAll(`.msg-avatar-fallback[data-uid="${CSS.escape(myUid)}"]`).forEach(element=>applyChatAvatar(element,avatar));
       }
     });
-    let myMuted=false,myMuteRecord=null,muteEndedNotice='';
+    let myMuted=false,myMuteRecord=null,muteEndedNotice='',myBanned=false;
     let muteNotice=document.getElementById('chatRestrictionNotice');if(!muteNotice){muteNotice=document.createElement('div');muteNotice.id='chatRestrictionNotice';muteNotice.className='chat-restriction-notice';muteNotice.setAttribute('role','status');muteNotice.setAttribute('aria-live','polite');chatForm.insertAdjacentElement('afterend',muteNotice);}
     const formatDuration=ms=>{let minutes=Math.max(0,Math.ceil(ms/60000));const days=Math.floor(minutes/1440);minutes%=1440;const hours=Math.floor(minutes/60);minutes%=60;return [days?days+' gün':'',hours?hours+' saat':'',minutes?minutes+' dakika':''].filter(Boolean).join(' ')||'1 dakikadan az';};
     const refreshComposer=()=>{
-      const blocked=!isModerator&&(!globalChatEnabled||myMuted);
+      const blocked=!isModerator&&(!globalChatEnabled||myMuted||myBanned);
       chatInput.disabled=blocked;chatSend.disabled=blocked;
-      chatInput.placeholder=myMuted&&!isModerator?'Sohbette susturuldun':!globalChatEnabled&&!isModerator?'Sohbet yönetici tarafından kapatıldı':'Mesaj yaz...';
-      if(muteNotice){if(myMuted&&!isModerator){const reason=myMuteRecord===true?'Sebep belirtilmemiş':String(myMuteRecord?.reason||'Sebep belirtilmemiş');const until=Number(myMuteRecord?.until||0),duration=Number(myMuteRecord?.durationMs||0),remaining=until-Date.now();muteNotice.replaceChildren();const line=document.createElement('div');line.textContent='SUSTURULDUN';const details=document.createElement('div');details.textContent='Sebep: '+reason;const applied=document.createElement('div');applied.textContent='Verilen susturma süresi: '+(duration?formatDuration(duration):'Süresiz');const expiry=document.createElement('div');expiry.textContent=until?'Açılacağı zaman: '+new Date(until).toLocaleString('tr-TR')+' · Kalan: '+formatDuration(remaining):'Süresiz susturma';muteNotice.append(line,details,applied,expiry);muteNotice.hidden=false;}else if(muteEndedNotice&&!isModerator){muteNotice.textContent=muteEndedNotice;muteNotice.hidden=false;}else muteNotice.hidden=true;}
+      chatInput.placeholder=myBanned&&!isModerator?'Sohbetten banlandın':myMuted&&!isModerator?'Sohbette susturuldun':!globalChatEnabled&&!isModerator?'Sohbet yönetici tarafından kapatıldı':'Mesaj yaz...';
+      if(muteNotice){if(myBanned&&!isModerator){muteNotice.textContent='Sohbetten banlandın. Mesaj gönderemezsin.';muteNotice.hidden=false;}else if(myMuted&&!isModerator){const reason=myMuteRecord===true?'Sebep belirtilmemiş':String(myMuteRecord?.reason||'Sebep belirtilmemiş');const until=Number(myMuteRecord?.until||0),duration=Number(myMuteRecord?.durationMs||0),remaining=until-Date.now();muteNotice.replaceChildren();const line=document.createElement('div');line.textContent='SUSTURULDUN';const details=document.createElement('div');details.textContent='Sebep: '+reason;const applied=document.createElement('div');applied.textContent='Verilen susturma süresi: '+(duration?formatDuration(duration):'Süresiz');const expiry=document.createElement('div');expiry.textContent=until?'Açılacağı zaman: '+new Date(until).toLocaleString('tr-TR')+' · Kalan: '+formatDuration(remaining):'Süresiz susturma';muteNotice.append(line,details,applied,expiry);muteNotice.hidden=false;}else if(muteEndedNotice&&!isModerator){muteNotice.textContent=muteEndedNotice;muteNotice.hidden=false;}else muteNotice.hidden=true;}
     };
+    onValue(ref(db,`users/${myUid}/chatBan`),snap=>{myBanned=snap.val()===true;refreshComposer();},error=>console.warn('Firebase ban bilgisi okunamadı:',error));
     onValue(ref(db,`users/${myUid}/chatRestriction`),snap=>{const wasMuted=myMuted;myMuteRecord=snap.val();const expired=!!myMuteRecord&&myMuteRecord!==true&&Number(myMuteRecord.until)>0&&Number(myMuteRecord.until)<=Date.now();myMuted=!!myMuteRecord&&!expired&&(myMuteRecord===true||!Number(myMuteRecord.until)||Number(myMuteRecord.until)>Date.now());if(myMuted)muteEndedNotice='';else if(expired)muteEndedNotice='Susturma süren doldu. Artık sohbette mesaj yazabilirsin.';else if(wasMuted)muteEndedNotice='Susturman kaldırıldı. Artık sohbette mesaj yazabilirsin.';refreshComposer();},error=>console.warn('Firebase susturma bilgisi okunamadı:',error));
     setInterval(()=>{if(myMuted&&myMuteRecord&&myMuteRecord!==true&&Number(myMuteRecord.until)>0&&Number(myMuteRecord.until)<=Date.now()){myMuted=false;muteEndedNotice='Susturma süren doldu. Artık sohbette mesaj yazabilirsin.';refreshComposer();}},1000);
     const style=document.createElement('style');style.textContent='.msg-head{display:flex;align-items:center;gap:7px;min-height:28px}.msg-avatar-fallback{width:25px;height:25px;flex:0 0 25px;display:grid;place-items:center;border-radius:50%;overflow:hidden;background:#252b20;border:1px solid #566247;font-size:13px}.msg-avatar-fallback.has-photo{background:transparent}.msg-avatar-image{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}.msg-head .who{margin:0;min-width:0}'+'.chat-mod-actions{display:flex;gap:6px;margin-top:6px}.chat-mod-actions button{font-size:11px;padding:4px 8px;border-radius:6px;border:1px solid #744;background:#321;color:#fff}.chat-mod-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px 12px;border-top:1px solid rgba(255,255,255,.08)}.chat-mod-toolbar[hidden]{display:none!important}.chat-mod-toolbar span{font-size:11px;color:#d8b35b;font-weight:bold}.chat-mod-toolbar button{background:#563f18;color:#fff;border:1px solid #9b7831;padding:9px 14px;border-radius:8px;min-height:38px} .msg-system{border:1px solid rgba(218,174,78,.42);background:linear-gradient(110deg,rgba(94,60,20,.35),rgba(28,25,15,.9));padding:9px 11px;border-radius:9px;margin:8px 0}.msg-system-title{color:#e8c56a!important;font-size:.68rem!important;letter-spacing:1.3px!important}.msg-system .body{color:#f3e7c7;font-weight:600}.chat-restriction-notice{white-space:normal;overflow-wrap:anywhere;padding:8px 12px;color:#ffb4a8;background:rgba(120,35,25,.22);border-top:1px solid rgba(255,130,100,.22);font-size:12px;line-height:1.5}.chat-restriction-notice[hidden]{display:none!important}';document.head.appendChild(style);
@@ -159,6 +160,7 @@ export async function initChat() {
       if(typeof status.chatEnabled==='boolean')globalChatEnabled=status.chatEnabled;
       myMuteRecord=status.mute||null;
       myMuted=!!myMuteRecord&&(!Number(myMuteRecord.until)||Number(myMuteRecord.until)>Date.now());
+      myBanned=status.banned===true;
     }catch(error){isModerator=false;console.warn('Moderatör durumu Worker üzerinden alınamadı:',error);}
     const toolbar=document.getElementById('chatModToolbar'),toggleButton=document.getElementById('chatModToggle');
     if(toolbar)toolbar.hidden=!isModerator;
@@ -256,8 +258,8 @@ export async function initChat() {
       const text = chatInput.value.trim();
       if (!text) return;
       if (!myName) { alert('Oyuncu adın bulunamadı. Sayfayı yenile.'); return; }
-      chatInput.value = '';
-      try {const latest=await get(ref(db,`users/${myUid}/profile`));myName=latest.val()?.name||myName;const token=await auth.currentUser.getIdToken(),response=await fetch('https://email.akar4dogukan.workers.dev/chat/send',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({name:myName,text:text.slice(0,200)})});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Mesaj gönderilemedi.');}catch(err){alert('Mesaj gönderilemedi: '+err.message);}
+      chatSend.disabled = true;
+      try {const latest=await get(ref(db,`users/${myUid}/profile`));myName=latest.val()?.name||myName;const token=await auth.currentUser.getIdToken(),response=await fetch('https://email.akar4dogukan.workers.dev/chat/send',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({text:text.slice(0,200)})});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Mesaj gönderilemedi.');if(chatInput.value.trim()===text)chatInput.value='';}catch(err){alert('Mesaj gönderilemedi: '+err.message);}finally{refreshComposer();chatInput.focus();}
     });
   } catch (err) {
     chatStatus.textContent = 'Hata';
