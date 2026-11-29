@@ -1909,11 +1909,12 @@ export async function init(uid) {
   } catch (error) { console.warn('Canlı bakiye bağlantısı kurulamadı:', error); }
   render();
   setupEvents();
+  installTutorialInputGuard();
   updateFirstGrowTutorial();
   showOfflineSummary(offlineTicks);
   startInterval();
   setInterval(() => renderLive(), 250);
-  setInterval(() => updateFirstGrowTutorial(), 1200);
+  setInterval(() => updateFirstGrowTutorial(), 700);
   setInterval(() => save(), 5000);
   if (globalTimePollTimer) clearInterval(globalTimePollTimer);
   if (globalTimeUnsubscribe) globalTimeUnsubscribe();
@@ -1936,73 +1937,122 @@ export async function init(uid) {
 }
 
 
-/* ---------- İLK ÜRETİM TUTORIAL'I ---------- */
-let tutorialPanel = null;
-let tutorialLastStep = -1;
-function ensureTutorialPanel() {
-  if (tutorialPanel) return tutorialPanel;
-  const style = document.createElement('style');
-  style.textContent = `
-    #firstGrowTutorial{position:fixed;z-index:120;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(92vw,440px);padding:18px;background:rgba(17,19,17,.98);border:1px solid #b58b45;border-radius:14px;box-shadow:0 16px 55px #000b;color:#eee;font-family:Inter,sans-serif}
-    #firstGrowTutorial h3{font-family:Cinzel,serif;color:#e6c477;font-size:1rem;margin:0 28px 8px 0}
-    #firstGrowTutorial p{font-size:.82rem;line-height:1.55;color:#d0d0c8;margin:0 0 12px}
-    #firstGrowTutorial .tutorial-actions{display:flex;gap:8px;align-items:center}
-    #firstGrowTutorial button{border:1px solid #8d713f;border-radius:8px;padding:10px 12px;background:#755522;color:#fff;font-weight:700;cursor:pointer}
-    #firstGrowTutorial button.tutorial-skip{margin-left:auto;background:transparent;border-color:#555;color:#aaa;font-size:.72rem}
-    @media(max-width:480px){#firstGrowTutorial{bottom:calc(10px + env(safe-area-inset-bottom));padding:14px}}
-  `;
-  document.head.appendChild(style);
-  tutorialPanel = document.createElement('section');
-  tutorialPanel.id = 'firstGrowTutorial';
-  tutorialPanel.setAttribute('role','region');
-  tutorialPanel.setAttribute('aria-live','polite');
-  document.body.appendChild(tutorialPanel);
-  tutorialPanel.addEventListener('click', e => {
-    const btn=e.target.closest('[data-tutorial]');
-    if(!btn) return;
-    if(btn.dataset.tutorial==='skip'){
-      state.tutorial={active:false,completed:true,step:99};
-      save(); tutorialPanel.remove(); tutorialPanel=null; return;
-    }
-    const tab=btn.dataset.tab;
-    if(tab){
-      const tabButton=document.querySelector('.tab[data-tab="'+tab+'"]');
-      if(tabButton) tabButton.click();
-    }
-  });
-  return tutorialPanel;
+/* ---------- ZORUNLU ADIM ADIM İLK ÜRETİM EĞİTİMİ ---------- */
+let tutorialPanel=null, tutorialStyle=null, tutorialTarget=null, tutorialGuardInstalled=false;
+const TUTORIAL_RECIPE=()=>getRecipeForType('oyster');
+function tutorialSetStep(step){ if(state.tutorial?.step===step)return; state.tutorial={...(state.tutorial||{}),active:true,completed:false,step}; save(); }
+function tutorialFinish(){state.tutorial={active:false,completed:true,step:99};save();tutorialClear();}
+function tutorialClear(){
+  tutorialTarget?.classList.remove('tutorial-spotlight');
+  tutorialTarget=null;
+  tutorialPanel?.remove();tutorialPanel=null;
+  document.body.classList.remove('tutorial-lock');
 }
-function updateFirstGrowTutorial() {
-  const t=state.tutorial;
-  if(!t || t.active!==true || t.completed===true) {
-    if(tutorialPanel){tutorialPanel.remove();tutorialPanel=null;}
-    return;
+function tutorialEnsureUI(){
+  if(!tutorialStyle){
+    tutorialStyle=document.createElement('style');
+    tutorialStyle.textContent=`
+      body.tutorial-lock{overflow:hidden!important}
+      .tutorial-spotlight{position:relative!important;z-index:10002!important;isolation:isolate!important;box-shadow:0 0 0 3px #f4cf72,0 0 0 9999px rgba(0,0,0,.82)!important;border-radius:10px!important;filter:brightness(1.15)}
+      #firstGrowTutorial{position:fixed;z-index:10010;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(92vw,470px);padding:16px;background:#171b16;border:1px solid #d2a94f;border-radius:14px;box-shadow:0 12px 45px #000;color:#fff;font-family:inherit}
+      #firstGrowTutorial h3{margin:0 0 7px;color:#f2cf78;font-size:1rem}
+      #firstGrowTutorial p{margin:0;color:#e2e2dc;font-size:.83rem;line-height:1.55}
+      #firstGrowTutorial button{margin-top:11px;padding:9px 13px;border:0;border-radius:8px;background:#c69b43;color:#17130b;font-weight:800}
+    `;
+    document.head.appendChild(tutorialStyle);
   }
-  const oysterBatches=(state.batches||[]).filter(b=>b && b.mushroomType==='oyster');
-  const first=oysterBatches[0];
-  let step=0, title='İlk üretimine başlayalım!', body='Önce pazara git. İstiridye mantarı üretimi için gereken malzemeleri satın al. Pazar ekranındaki tarif/malzeme listesini takip et.', tab='pazar';
-  if(first){
-    step=1; title='Güzel! Üretim başladı'; body='İlk istiridye partini oluşturdun. Parti aşamalarını takip et. Soğutma tamamlanıp “Misel ekimi bekliyor” yazınca partiyi aç ve misel ekimini yap.'; tab='uretim';
-    if(first.phase==='cooled'){
-      step=2; title='Misel ekimi zamanı'; body='İstiridye partin soğudu. Üretim ekranından partiyi açıp “Misel Ekle / Ekim Yap” işlemini gerçekleştir.'; tab='uretim';
-    } else if(first.phase==='ready'){
-      step=3; title='İlk hasadın hazır!'; body='Mantarların hasada hazır. Partiyi açıp “Hasat Et” düğmesine bas.'; tab='uretim';
-    } else if(first.phase==='spent' || (Number(state.stock?.oyster)||0)>0){
-      step=4; title='İlk istiridye mantarını yetiştirdin!'; body='Tebrikler! İlk üretimini tamamladın. Artık aynı adımları izleyerek üretime devam edebilirsin.'; tab='';
-    }
-  } else if(hasMaterialsForType('oyster')){
-    step=0; title='Malzemelerin hazır'; body='Şimdi Üretim sekmesine geç. Yeni üretim başlat düğmesine bas ve mantar türü olarak İstiridye Mantarı’nı seç.'; tab='uretim';
+  if(!tutorialPanel){
+    tutorialPanel=document.createElement('aside');tutorialPanel.id='firstGrowTutorial';tutorialPanel.setAttribute('role','status');document.body.appendChild(tutorialPanel);
+    tutorialPanel.addEventListener('click',e=>{
+      if(e.target.closest('[data-tutorial-next]')){
+        if(state.tutorial.step===3){closeModal();tutorialSetStep(4);render();}
+      }
+    });
   }
-  if(step===4){
-    t.active=false;t.completed=true;t.step=4;save();
-  } else {
-    t.step=step;
-    const panel=ensureTutorialPanel();
-    if(tutorialLastStep!==step){save();tutorialLastStep=step;}
-    panel.innerHTML='<h3>🍄 '+title+'</h3><p>'+body+'</p><div class="tutorial-actions">'+(tab?'<button type="button" data-tutorial="go" data-tab="'+tab+'">'+(tab==='pazar'?'Pazara Git':'Üretime Git')+'</button>':'')+'<button type="button" class="tutorial-skip" data-tutorial="skip">Eğitimi Atla</button></div>';
-  }
+  document.body.classList.add('tutorial-lock');
 }
-
+function tutorialFindTarget(step){
+  const q={
+    0:'.plot-head[data-plot="'+START_PLOT+'"]',
+    1:'.container-list-item[data-action="openContainer"][data-id="'+(state.containers[0]?.id||1)+'"]',
+    2:'.slot.empty[data-action="newBatchIn"]',
+    3:'#recipeBox',
+    4:'#tabs .tab[data-tab="pazar"]',
+    5:'.mat-list .mat',
+    6:'.cart-box [data-action="cartBuy"]',
+    7:'#tabs .tab[data-tab="uretim"]',
+    8:'.slot.empty[data-action="newBatchIn"]',
+    9:'#modal .type-btn[data-type="oyster"]',
+    10:'#modal [data-action="createBatchIn"][data-type="oyster"]',
+    11:'.slot.filled[data-id="'+(state.tutorial?.batchId||'')+'"]',
+    12:'#modal [data-action="inoculateModal"]',
+    13:'.slot.filled[data-id="'+(state.tutorial?.batchId||'')+'"]',
+    14:'#modal [data-action="harvestModal"]'
+  };
+  return document.querySelector(q[step]||'');
+}
+function tutorialMessage(step){
+ const recipe=TUTORIAL_RECIPE();
+ const lines=Object.entries(recipe).map(([k,v])=>`${MATERIALS[k].name}: ${v} ${MATERIALS[k].unit}`).join(' · ');
+ const messages={
+  0:['1/10 · Üretim alanını aç','Önce Mantar Üretim Alanı satırına dokun. Konteynerlerin burada listelendiğini göreceksin.'],
+  1:['2/10 · Konteynere gir','Şimdi Konteyner #1 kartına dokun. İlk üretimini bu konteynerde yapacağız.'],
+  2:['3/10 · Boş üretim slotu','Boş slota dokun. Açılan üretim penceresinde istiridye mantarının reçetesini ve gereken malzemeleri göstereceğim.'],
+  3:['4/10 · Gerekli malzemeler','İstiridye mantarı için gerekenler burada yazıyor: '+lines+'. Bu miktarları aklında tut; şimdi pazardan alacağız.','Pazara geç'],
+  4:['5/10 · Pazara git','Şimdi üst menüdeki Pazar sekmesine dokun. Başka hiçbir yere geçemezsin.'],
+  5:['6/10 · Malzemeleri sepete ekle','Aydınlık alandaki malzeme satırlarından reçetede yazan miktarları sepete ekle. Her malzeme için miktarı girip Ekle’ye basabilirsin.'],
+  6:['7/10 · Satın al','Sepette gereken malzemeler var. Satın Al düğmesine dokun.'],
+  7:['8/10 · Üretime dön','Malzemeleri aldın! Şimdi Üretim sekmesine dokun.'],
+  8:['9/10 · Üretim slotunu aç','Konteynerdeki boş slota yeniden dokun.'],
+  9:['10/10 · İstiridye mantarını seç','Tür listesinden İstiridye Mantarı seçili olmalı. Aydınlık düğmeye dokun.'],
+  10:['11/14 · Üretimi başlat','Reçete tamam. Pastörizasyon yöntemlerinden aydınlık olan yönteme dokunarak ilk partini başlat.'],
+  11:['12/14 · Üretim başladı','Harika! Parti hazırlanıyor. Aşama tamamlanıp misel ekimine hazır olduğunda aynı slota dokun.'],
+  12:['13/14 · Misel ek','Soğuyan partiye 0,3 kg misel ekmek için bu düğmeye dokun. Ardından mantarın büyümesini bekle.'],
+  13:['14/14 · Hasat zamanı','İstiridye mantarın hazır olduğunda partiye dokunup Hasat Et düğmesine bas.'],
+  14:['Son adım · İlk hasat','İlk istiridye mantarını yetiştirdin. Tebrikler!']
+ };
+ return messages[step]||messages[0];
+}
+function updateFirstGrowTutorial(){
+ const t=state.tutorial;
+ if(!t||t.active!==true||t.completed===true){tutorialClear();return;}
+ let step=Number(t.step)||0;
+ const first=(state.batches||[]).find(b=>b.mushroomType==='oyster');
+ if(step===2&&first)step=11;
+ if(step===5){
+   const recipe=TUTORIAL_RECIPE();
+   const inCart=Object.entries(recipe).every(([k,v])=>(Number(state.cart?.[k])||0)>=(Number(v)-(Number(state.inventory?.[k])||0)));
+   if(inCart)step=6;
+ }
+ if(step===6&&Object.entries(TUTORIAL_RECIPE()).every(([k,v])=>(Number(state.inventory?.[k])||0)>=v))step=7;
+ if(step===10&&first){state.tutorial.batchId=first.id;step=11;}
+ if(first&&step===11&&first.phase==='cooled')step=12;
+ if(first&&step===11&&first.phase==='ready')step=13;
+ if(first&&step===12&&first.phase!=='cooled')step=11;
+ if(first&&step===13&&first.phase==='ready')step=14;
+ if(first&&step===14&&first.phase!=='ready')step=13;
+ if(first&&Number(state.stock?.oyster)>0&&step===14){tutorialFinish();return;}
+ if(step!==t.step){state.tutorial.step=step;save();}
+ const [title,body,cta]=tutorialMessage(step);
+ tutorialEnsureUI();
+ const target=tutorialFindTarget(step);
+ if(tutorialTarget!==target){tutorialTarget?.classList.remove('tutorial-spotlight');tutorialTarget=target;target?.classList.add('tutorial-spotlight');}
+ tutorialPanel.innerHTML='<h3>'+title+'</h3><p>'+body+'</p>'+(cta?'<button type="button" data-tutorial-next="1">'+cta+'</button>':'');
+}
+function installTutorialInputGuard(){
+ if(tutorialGuardInstalled)return;tutorialGuardInstalled=true;
+ const allowed=e=>{
+   if(!state.tutorial?.active)return true;
+   if(e.target.closest('#firstGrowTutorial'))return true;
+   if(tutorialTarget&&(e.target===tutorialTarget||tutorialTarget.contains(e.target)))return true;
+   return false;
+ };
+ ['pointerdown','click','keydown','touchstart'].forEach(type=>document.addEventListener(type,e=>{
+   if(!state.tutorial?.active)return;
+   if(type==='keydown'&&(e.key==='Tab'||e.key==='Escape')){e.preventDefault();e.stopImmediatePropagation();return;}
+   if(!allowed(e)){e.preventDefault();e.stopImmediatePropagation();}
+ },true));
+}
 function getPhaseIcon(b) {
   if (b.phase === 'ready') return MUSHROOM_TYPES[b.mushroomType]?.icon || '🍄';
   switch (b.phase) {
