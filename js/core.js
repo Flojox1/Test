@@ -195,7 +195,7 @@ function normalizeState() {
   });
 }
 
-export async function load(uid) {
+export async function load(uid, timeSettings = {}) {
   if (!uid) throw new Error("Hesap kimliği bulunamadı.");
 
   // Bulut kaydı başarıyla okunup doğrulanana kadar otomatik bulut yazımını kapalı tut.
@@ -233,10 +233,13 @@ export async function load(uid) {
     throw new Error("Firebase'deki oyun kaydı okunamadı. Kayıt korunuyor ve buluta yazım kapalı.");
   }
 
-  const elapsed = Math.max(0, (Date.now() - (state.lastTick || Date.now())) / 1000);
-  if (elapsed > 1) advanceOffline(elapsed);
+  // Çevrimdışı ilerleme oyuncu başına hesaplanır ve en fazla 30 dakika sayılır.
+  // Moderatörün ortak hız/durdurma ayarı çevrimdışı süreye de uygulanır.
+  const elapsedSeconds = Math.min(30 * 60, Math.max(0, (Date.now() - (state.lastTick || Date.now())) / 1000));
+  const selectedSpeed = [1, 2, 5, 10].includes(Number(timeSettings.speed)) ? Number(timeSettings.speed) : 1;
+  const offlineTicks = timeSettings.paused === true ? 0 : Math.floor(elapsedSeconds * selectedSpeed);
   state.lastTick = Date.now();
-  save();
+  return offlineTicks;
 }
 
 export function resetState() {
