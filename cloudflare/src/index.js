@@ -466,7 +466,8 @@ async function handleAdminApi(request, env, pathname) {
       return json({ success: true, money: newMoney });
     } else if (body.action === "removeMoney") {
       const savePath = `users/${encodeURIComponent(uid)}/gameSave`;
-      const save = await dbRequest(savePath, env) || {};
+      const save = await dbRequest(savePath, env);
+      if (!save || save.schemaVersion !== 2 || !Number.isFinite(Number(save.money))) return json({ error: "Oyuncunun henüz geçerli bir oyun kaydı yok. Önce oyuna giriş yapıp kaydını oluşturmalı." }, 409);
       const amount = Number(body.amount);
       const currentMoney = Number(save.money) || 0;
       if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1000000000000000) return json({ error: "Para miktarı geçersiz veya izin verilen sınırı aşıyor." }, 400);
