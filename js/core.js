@@ -136,10 +136,12 @@ async function writeCloudSave() {
   if (lastLeaderboardSyncMoney !== Number(state.money) || Date.now() - lastLeaderboardSyncAt >= 60000) {
     try {
       const db = getDatabase(app);
-      const profileSnap = await get(ref(db, `users/${uid}/profile/name`));
-      const publicName = String(profileSnap.val() || state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
+      const profileSnap = await get(ref(db, `users/${uid}/profile`));
+      const profile = profileSnap.val() || {};
+      const publicName = String(profile.name || state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
       await set(ref(db, `publicLeaderboard/${uid}`), {
-        uid, name: publicName, money: Number(state.money) || 0, updatedAt: Date.now()
+        uid, name: publicName, avatarDataUrl: typeof profile.avatarDataUrl === 'string' ? profile.avatarDataUrl : '',
+        money: Number(state.money) || 0, updatedAt: Date.now()
       });
       lastLeaderboardSyncAt = Date.now();
       lastLeaderboardSyncMoney = Number(state.money);
