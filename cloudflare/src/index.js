@@ -373,10 +373,11 @@ async function handleAdminApi(request, env, pathname) {
     if (body.confirm !== "SIFIRLA") return json({ error: "Toplu sıfırlama onayı gerekli." }, 400);
     const users = await dbRequest("users", env) || {};
     const ids = Object.entries(users).filter(([, record]) => record && record.gameSave != null).map(([uid]) => uid);
+    const resetAt = Date.now();
     for (let offset = 0; offset < ids.length; offset += 20) {
-      await Promise.all(ids.slice(offset, offset + 20).map(uid => dbRequest(`users/${encodeURIComponent(uid)}/gameSave`, env, "DELETE")));
+      await Promise.all(ids.slice(offset, offset + 20).map(uid => dbRequest(`users/${encodeURIComponent(uid)}`, env, "PATCH", { gameSave: null, gameResetAt: resetAt })));
     }
-    return json({ success: true, resetCount: ids.length });
+    return json({ success: true, resetCount: ids.length, resetAt });
   }
   if (pathname === "/admin/players" && request.method === "GET") {
     const users = await dbRequest("users", env) || {};
