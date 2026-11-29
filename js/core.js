@@ -28,6 +28,7 @@ function freshDemand() {
 }
 function makeFreshState() {
   return {
+    schemaVersion: 2,
     money: START_MONEY,
     empire: createEmpireState(),
     day: 1,
@@ -235,12 +236,13 @@ export async function load(uid, timeSettings = {}) {
 
   const cloudSave = await response.json();
 
-  if (isValidSave(cloudSave)) {
-    // Yalnızca doğrulanmış bulut kaydı yüklendikten sonra yazmaya izin ver.
+  if (isValidSave(cloudSave) && cloudSave.schemaVersion === 2) {
+    // Yalnızca güncel kayıt şemasına sahip bulut kaydı yüklenir.
     applySave(cloudSave);
     activeSaveUid = uid;
-  } else if (cloudSave === null) {
-    // İlk açılışta yeni kayıt oluştur; cihazlar arası local kayıt kullanılmaz.
+  } else if (cloudSave === null || isValidSave(cloudSave)) {
+    // Yayına çıkış öncesi eski kayıt şemaları temiz başlangıca yükseltilir.
+    // Yeni şema ilk kayıtta Firebase'e yazılır.
     Object.keys(state).forEach(k => delete state[k]);
     Object.assign(state, makeFreshState());
     refreshMasterPool();
