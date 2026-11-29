@@ -34,8 +34,47 @@ let viewingContainerId = null;
 const expandedPlots = new Set();   // Üretim'de açık olan arsalar (plaka)
 let selectedPlate = null;          // Arsalar sekmesinde seçili il
 let leaderboardRefreshTimer = null;
+let isModerator = false;
+let globalTimePollTimer = null;
+const GAME_WORKER = 'https://email.akar4dogukan.workers.dev';
 
 const tl = n => '₺' + Math.round(n).toLocaleString('tr-TR');
+
+async function requestGlobalTimeSettings(method = 'GET', changes = null) {
+  const auth = await getFirebaseAuth();
+  if (!auth.currentUser) throw new Error('Oturum bulunamadı.');
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch(GAME_WORKER + '/game/time-settings', {
+    method,
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    ...(changes ? { body: JSON.stringify(changes) } : {})
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'Ortak oyun saati ayarı alınamadı.');
+  return result;
+}
+
+function applyGlobalTimeSettings(settings) {
+  const speed = [1, 2, 5, 10].includes(Number(settings.speed)) ? Number(settings.speed) : 1;
+  const paused = settings.paused === true;
+  const changed = state.speed !== speed || state.timePaused !== paused;
+  isModerator = settings.isModerator === true;
+  state.speed = speed;
+  state.timePaused = paused;
+  if (changed) startInterval();
+  renderHUD();
+}
+
+async function refreshGlobalTimeSettings() {
+  const settings = await requestGlobalTimeSettings();
+  applyGlobalTimeSettings(settings);
+}
+
+async function updateGlobalTimeSettings(changes) {
+  if (!isModerator) return;
+  const settings = await requestGlobalTimeSettings('POST', changes);
+  applyGlobalTimeSettings(settings);
+}
 
 let empireDistricts = [];
 let empireDistrictsFor = null;
@@ -253,6 +292,7 @@ const modalEl = document.getElementById('modal');
 
 /* ---------- ADVANCE STATE ---------- */
 export function advanceState() {
+  if (state.timePaused === true) return;
   state.tickCount++;
   const prevDay = state.day;
   if (state.tickCount % 12 === 0) state.day++;
@@ -643,9 +683,19 @@ export function renderHUD() {
   document.getElementById('statDay').textContent = state.day;
   document.getElementById('statPrice').textContent = '₺' + Math.round(getMushroomSalePrice()) + '/kg';
   document.getElementById('statContainer').textContent = state.containers.length;
-  document.querySelectorAll('.speed-btn').forEach(btn => {
+  document.querySelectorAll('.speed-btn[data-speed]').forEach(btn => {
     btn.classList.toggle('active', parseInt(btn.dataset.speed) === state.speed);
+    btn.disabled = !isModerator;
+    btn.title = isModerator ? 'Ortak oyun hızını değiştir' : 'Oyun hızını yalnızca moderatörler değiştirebilir';
   });
+  const pauseButton = document.getElementById('pauseTimeBtn');
+  if (pauseButton) {
+    pauseButton.classList.toggle('active', state.timePaused === true);
+    pauseButton.textContent = state.timePaused === true ? '▶' : 'Ⅱ';
+    pauseButton.disabled = !isModerator;
+    pauseButton.title = isModerator ? 'Tüm oyuncuların oyun zamanını durdur/devam ettir' : 'Zamanı yalnızca moderatörler durdurabilir';
+    pauseButton.setAttribute('aria-label', state.timePaused === true ? 'Oyunu devam ettir' : 'Oyunu durdur');
+  }
 }
 
 function syncUnlockedTabs() {
@@ -695,8 +745,7 @@ async function loadLeaderboardData() {
       const mine=player.uid===auth.currentUser.uid,rank=Number(player.rank)||0,medal=rank===1?'🥇':rank===2?'🥈':rank===3?'🥉':'#'+rank;
       return `<div class="leaderboard-row${mine?' mine':''}"><span class="leaderboard-rank">${medal}</span>
         <span class="leaderboard-player">${escapeLeaderboardText(player.name)}${mine?'<small> SEN</small>':''}</span>
-        <span class="leaderboard-money">₺${Math.round(Number(player.money)||0).toLocaleString('tr-TR')}</span>
-        <span class="leaderboard-day">${Number(player.day)||1}. gün</span></div>`;
+        <span class="leaderboard-money">₺${Math.round(Number(player.money)||0).toLocaleString('tr-TR')}</span></div>`;
     }).join('');
   } catch(error) {
     if(activeTab!=='leaderboard')return;
@@ -799,7 +848,6 @@ function renderContainerList() {
   let html = `
     <div class="section-head">
       <h2>Üretim · Konteynerler</h2>
-      <button class="btn btn-ghost" data-action="skipDay">⏩ 1 Gün</button>
     </div>
   `;
 
@@ -1655,7 +1703,6 @@ export function setupEvents() {
     else if (a === 'mapZoomIn')  zoomMap(tabContent.querySelector('#trMap'), 1.5);
     else if (a === 'mapZoomOut') zoomMap(tabContent.querySelector('#trMap'), 1 / 1.5);
     else if (a === 'mapReset') { mapView.x = 0; mapView.y = 0; mapView.w = MAP_W; renderArsalar(); }
-    else if (a === 'skipDay') { for (let i = 0; i < 12; i++) advanceState(); render(); save(); }
     else if (a === 'sell') sellMushrooms(btn.dataset.qty === 'all' ? 'all' : parseInt(btn.dataset.qty));
     else if (a === 'remove') removeBatch(parseFloat(btn.dataset.id));
     else if (a === 'cartAdd') addToCart(btn.dataset.mat, parseInt(btn.dataset.qty));
@@ -1734,9 +1781,14 @@ export function setupEvents() {
   });
 
   document.getElementById('speedGroup').addEventListener('click', (e) => {
-    const btn = e.target.closest('.speed-btn');
+    const pauseButton = e.target.closest('#pauseTimeBtn');
+    if (pauseButton) {
+      updateGlobalTimeSettings({ paused: state.timePaused !== true }).catch(error => alert(error.message));
+      return;
+    }
+    const btn = e.target.closest('.speed-btn[data-speed]');
     if (!btn) return;
-    setSpeed(parseInt(btn.dataset.speed));
+    setSpeed(parseInt(btn.dataset.speed)).catch(error => alert(error.message));
   });
 
   document.getElementById('resetBtn').addEventListener('click', () => {
@@ -1751,21 +1803,34 @@ export function setupEvents() {
   });
 }
 
-export function setSpeed(s) {
-  state.speed = s;
-  save();
-  startInterval();
-  renderHUD();
+export async function setSpeed(s) {
+  if (![1, 2, 5, 10].includes(Number(s))) return;
+  await updateGlobalTimeSettings({ speed: Number(s) });
 }
 
 function startInterval() {
   if (logicInterval) clearInterval(logicInterval);
+  logicInterval = null;
+  if (state.timePaused === true) return;
   logicInterval = setInterval(() => { advanceState(); }, 1000 / (state.speed || 1));
 }
 
 /* ---------- INIT ---------- */
 export async function init(uid) {
-  await load(uid);
+  let timeSettings = { speed: 1, paused: false, isModerator: false };
+  try {
+    timeSettings = await requestGlobalTimeSettings();
+  } catch (error) {
+    console.warn('Ortak oyun saati ayarı alınamadı:', error);
+  }
+  const offlineTicks = await load(uid, timeSettings);
+  state.speed = [1, 2, 5, 10].includes(Number(timeSettings.speed)) ? Number(timeSettings.speed) : 1;
+  state.timePaused = timeSettings.paused === true;
+  isModerator = timeSettings.isModerator === true;
+  // Çevrimdışı ilerlemeyi normal oyun tickleriyle uygula; gün, maaş,
+  // üretim, usta ve sığınak sistemleri de aynı şekilde ilerlesin.
+  for (let tick = 0; tick < offlineTicks; tick++) advanceState();
+  if (offlineTicks > 0) save();
   startOnlinePresence(uid).catch(error => console.warn('Çevrimiçi bağlantısı başlatılamadı:', error));
   try {
     const app = await getFirebaseApp();
@@ -1785,6 +1850,10 @@ export async function init(uid) {
   startInterval();
   setInterval(() => renderLive(), 250);
   setInterval(() => save(), 5000);
+  if (globalTimePollTimer) clearInterval(globalTimePollTimer);
+  globalTimePollTimer = setInterval(() => {
+    if (!document.hidden) refreshGlobalTimeSettings().catch(error => console.warn('Ortak oyun saati güncellenemedi:', error));
+  }, 2500);
   window.addEventListener('beforeunload', save);
   initChat();
 }
