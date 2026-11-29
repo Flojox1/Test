@@ -10,6 +10,7 @@ const chatSend = document.getElementById('chatSend');
 const chatMessages = document.getElementById('chatMessages');
 const chatStatus = document.getElementById('chatStatus');
 const chatBadge = document.getElementById('chatBadge');
+const chatOnlineCount = document.getElementById('chatOnlineCount');
 
 let chatOpen = false, unread = 0, myUid = '', isModerator = false, globalChatEnabled = true;
 export function isChatOpen(){return chatOpen;}
@@ -75,6 +76,24 @@ export async function initChat() {
     const { getDatabase, ref, push, onChildAdded, onChildRemoved, query, limitToLast, get, onValue } =
       await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js");
     const db = getDatabase(app);
+    const refreshOnlineCount = async () => {
+      if (!chatOnlineCount || !auth.currentUser) return;
+      try {
+        const token = await auth.currentUser.getIdToken();
+        const response = await fetch('https://email.akar4dogukan.workers.dev/game/online', { headers: { Authorization: 'Bearer ' + token } });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'Çevrimiçi sayısı alınamadı.');
+        chatOnlineCount.textContent = Number(result.count || 0) + ' kişi oyunda';
+        chatOnlineCount.classList.remove('off');
+      } catch (error) {
+        chatOnlineCount.textContent = 'Çevrimiçi bilgisi yok';
+        chatOnlineCount.classList.add('off');
+        console.warn('Çevrimiçi oyuncu sayısı alınamadı:', error);
+      }
+    };
+    await refreshOnlineCount();
+    const onlineCountTimer = setInterval(refreshOnlineCount, 15000);
+    window.addEventListener('pagehide', () => clearInterval(onlineCountTimer), { once: true });
     const profile = await get(ref(db, `users/${auth.currentUser.uid}/profile`));
     myUid=auth.currentUser.uid;myName=profile.val()?.name||'Oyuncu';
     window.addEventListener('florod-profile-updated',event=>{if(event.detail?.name)myName=String(event.detail.name);});

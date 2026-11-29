@@ -290,6 +290,49 @@ async function dbRequest(path, env, method = "GET", value) {
   return body;
 }
 
+
+async function handleGameApi(request, env, pathname) {
+  const idToken = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
+  if (!idToken) return json({ error: "Oturum gerekli." }, 401);
+  const user = await verifyFirebaseToken(idToken, env);
+  if (!user.emailVerified) return json({ error: "Doğrulanmış hesap gerekli." }, 403);
+  if (pathname === "/game/presence" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const sessionId = String(body.sessionId || "");
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(sessionId)) return json({ error: "Oturum kimliği geçersiz." }, 400);
+    const path = `presence/${encodeURIComponent(user.uid)}/${encodeURIComponent(sessionId)}`;
+    if (body.action === "leave") { await dbRequest(path, env, "DELETE"); return json({ success: true }); }
+    if (body.action !== "heartbeat") return json({ error: "Bilinmeyen çevrimiçi durumu işlemi." }, 400);
+    await dbRequest(path, env, "PUT", { lastSeen: Date.now() });
+    return json({ success: true });
+  }
+  if (pathname === "/game/online" && request.method === "GET") {
+    const presence = await dbRequest("presence", env) || {};
+    const cutoff = Date.now() - 75000;
+    const count = Object.values(presence).filter(sessions =>
+      sessions && typeof sessions === "object" &&
+      Object.values(sessions).some(session => Number(session?.lastSeen || 0) >= cutoff)
+    ).length;
+    return json({ count });
+  }
+  if (pathname === "/game/leaderboard" && request.method === "GET") {
+    const users = await dbRequest("users", env) || {};
+    const players = Object.entries(users)
+      .filter(([uid, record]) => uid !== ADMIN_UID && record?.gameSave && Number.isFinite(Number(record.gameSave.money)))
+      .map(([uid, record]) => ({
+        uid,
+        name: String(record.profile?.name || record.gameSave.playerName || "İsimsiz oyuncu").trim().slice(0, 20) || "İsimsiz oyuncu",
+        money: Number(record.gameSave.money),
+        day: Math.max(1, Number(record.gameSave.day) || 1)
+      }))
+      .sort((a, b) => b.money - a.money || b.day - a.day || a.name.localeCompare(b.name, "tr"));
+    const myIndex = players.findIndex(player => player.uid === user.uid);
+    return json({ players: players.slice(0, 100).map((player, index) => ({ ...player, rank: index + 1 })),
+      myRank: myIndex < 0 ? null : myIndex + 1, totalPlayers: players.length });
+  }
+  return json({ error: "Oyun servisi bulunamadı." }, 404);
+}
+
 async function handleAdminLogin(request, env) {
   const body = await request.json().catch(() => ({}));
   if (!env.ADMIN_PASSWORD) return json({ error: "Cloudflare'da ADMIN_PASSWORD secret tanımlı değil." }, 503);
@@ -412,7 +455,7 @@ export default {
       }
     });
     const url = new URL(request.url);
-    if (request.method !== "POST" && !(request.method === "GET" && url.pathname.startsWith("/admin/"))) return json({ error: "Method not allowed" }, 405, origin);
+    if (request.method !== "POST" && !(request.method === "GET" && (url.pathname.startsWith("/admin/") || url.pathname.startsWith("/game/")))) return json({ error: "Method not allowed" }, 405, origin);
     try {
       let response;
       if (url.pathname === "/admin-login") response = await handleAdminLogin(request, env);
@@ -421,6 +464,7 @@ export default {
       else if (url.pathname.startsWith("/admin/")) response = await handleAdminApi(request, env, url.pathname);
       else if (url.pathname === "/send-code") response = await handleSendCode(request, env);
       else if (url.pathname === "/verify-code") response = await handleVerifyCode(request, env);
+      else if (url.pathname.startsWith("/game/")) response = await handleGameApi(request, env, url.pathname);
       else response = json({ error: "Not found" }, 404, origin);
       const headers = new Headers(response.headers);
       headers.set("Access-Control-Allow-Origin", origin);

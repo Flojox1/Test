@@ -23,7 +23,7 @@ import { PROVINCES, MAP_VIEWBOX } from './provinces.js';
 import { START_PLOT, getProvince, plotPrice } from './plots.js';
 
 import { initChat } from './chat.js';
-import { getFirebaseApp } from './firebase.js';
+import { getFirebaseApp, getFirebaseAuth } from './firebase.js';
 import { createCharacter } from './empire.js';
 import { openShelterPage, openShelterStaffPage, advanceShelterGrowth, leaveShelterPage, updateShelterLive, isShelterPageOpen } from './empire-business.js';
 
@@ -33,6 +33,7 @@ let uretimView = 'list';
 let viewingContainerId = null;
 const expandedPlots = new Set();   // Üretim'de açık olan arsalar (plaka)
 let selectedPlate = null;          // Arsalar sekmesinde seçili il
+let leaderboardRefreshTimer = null;
 
 const tl = n => '₺' + Math.round(n).toLocaleString('tr-TR');
 
@@ -665,7 +666,65 @@ function syncUnlockedTabs() {
   }
 }
 
+
+function escapeLeaderboardText(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+}
+export async function renderLeaderboard() {
+  if (leaderboardRefreshTimer) clearInterval(leaderboardRefreshTimer);
+  leaderboardRefreshTimer = setInterval(() => { if (activeTab === 'leaderboard') loadLeaderboardData(); }, 30000);
+  tabContent.innerHTML = `<div class="section-head"><h2>🏆 Liderlik Tablosu</h2><button class="btn btn-ghost" data-action="refreshLeaderboard" type="button">Yenile</button></div>
+    <div class="leaderboard-summary" id="leaderboardSummary">Servet sıralaması yükleniyor...</div>
+    <div class="leaderboard-list" id="leaderboardList"><div class="hint">Liderlik tablosu yükleniyor...</div></div>`;
+  await loadLeaderboardData();
+}
+async function loadLeaderboardData() {
+  const list=document.getElementById('leaderboardList'),summary=document.getElementById('leaderboardSummary');
+  if(!list||activeTab!=='leaderboard')return;
+  list.innerHTML='<div class="hint">Sıralama güncelleniyor...</div>';
+  try {
+    const auth=await getFirebaseAuth();if(!auth.currentUser)throw new Error('Oturum bulunamadı.');
+    const token=await auth.currentUser.getIdToken();
+    const response=await fetch('https://email.akar4dogukan.workers.dev/game/leaderboard',{headers:{Authorization:'Bearer '+token}});
+    const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Liderlik tablosu alınamadı.');
+    if(activeTab!=='leaderboard')return;
+    const players=Array.isArray(result.players)?result.players:[];
+    if(summary)summary.textContent='Toplam '+Number(result.totalPlayers||0).toLocaleString('tr-TR')+' oyuncu'+(result.myRank?' · Senin sıran: #'+result.myRank:'');
+    if(!players.length){list.innerHTML='<div class="hint">Henüz sıralamaya girecek oyuncu bulunmuyor.</div>';return;}
+    list.innerHTML=players.map(player=>{
+      const mine=player.uid===auth.currentUser.uid,rank=Number(player.rank)||0,medal=rank===1?'🥇':rank===2?'🥈':rank===3?'🥉':'#'+rank;
+      return `<div class="leaderboard-row${mine?' mine':''}"><span class="leaderboard-rank">${medal}</span>
+        <span class="leaderboard-player">${escapeLeaderboardText(player.name)}${mine?'<small> SEN</small>':''}</span>
+        <span class="leaderboard-money">₺${Math.round(Number(player.money)||0).toLocaleString('tr-TR')}</span>
+        <span class="leaderboard-day">${Number(player.day)||1}. gün</span></div>`;
+    }).join('');
+  } catch(error) {
+    if(activeTab!=='leaderboard')return;
+    list.innerHTML='<div class="hint leaderboard-error">'+escapeLeaderboardText(error.message||'Liderlik tablosu yüklenemedi.')+'</div>';
+    if(summary)summary.textContent='Sıralama şu anda alınamıyor.';
+    console.warn('Liderlik tablosu yüklenemedi:',error);
+  }
+}
+async function startOnlinePresence(uid) {
+  const auth=await getFirebaseAuth();
+  const sessionId='tab_'+(crypto.randomUUID?crypto.randomUUID().replace(/-/g,''):Math.random().toString(36).slice(2)+Date.now().toString(36));
+  let timer=null,active=true,sending=false;
+  const sendPresence=async(action,keepalive=false)=>{
+    if(sending||!auth.currentUser||auth.currentUser.uid!==uid)return;
+    sending=true;
+    try {
+      const token=await auth.currentUser.getIdToken();
+      await fetch('https://email.akar4dogukan.workers.dev/game/presence',{method:'POST',keepalive,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action,sessionId})});
+    } catch(error){console.warn('Çevrimiçi durumu güncellenemedi:',error);}
+    finally{sending=false;}
+  };
+  const start=()=>{if(timer)clearInterval(timer);active=true;sendPresence('heartbeat');timer=setInterval(()=>sendPresence('heartbeat'),25000);};
+  const leave=()=>{if(!active)return;active=false;if(timer)clearInterval(timer);timer=null;sendPresence('leave',true);};
+  start();window.addEventListener('pagehide',leave);window.addEventListener('pageshow',()=>{if(!active)start();});
+}
+
 export function render() {
+  if(activeTab!=='leaderboard'&&leaderboardRefreshTimer){clearInterval(leaderboardRefreshTimer);leaderboardRefreshTimer=null;}
   syncUnlockedTabs();
   document.body.classList.remove('empire-mode');
   document.querySelector('.hud')?.removeAttribute('hidden');
@@ -677,6 +736,7 @@ export function render() {
   else if (activeTab === 'pazar') renderPazar();
   else if (activeTab === 'ustalar') renderUstalar();
   else if (activeTab === 'depo') renderDepo();
+  else if (activeTab === 'leaderboard') renderLeaderboard();
 }
 
 // Not: Arsalar sekmesi canlı yenilenmez (harita her saniye yeniden çizilmesin diye).
@@ -1547,7 +1607,8 @@ export function setupEvents() {
     if (!btn) return;
     const a = btn.dataset.action;
 
-    if (a === 'openContainer') {
+    if (a === 'refreshLeaderboard') { loadLeaderboardData(); }
+    else if (a === 'openContainer') {
       uretimView = 'container';
       viewingContainerId = parseInt(btn.dataset.id);
       renderUretim();
@@ -1705,6 +1766,7 @@ function startInterval() {
 /* ---------- INIT ---------- */
 export async function init(uid) {
   await load(uid);
+  startOnlinePresence(uid).catch(error => console.warn('Çevrimiçi bağlantısı başlatılamadı:', error));
   try {
     const app = await getFirebaseApp();
     const { getDatabase, ref, onValue } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
