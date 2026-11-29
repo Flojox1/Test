@@ -303,10 +303,12 @@ async function handleGameApi(request, env, pathname) {
     ]);
     const isModerator = user.uid === ADMIN_UID || moderatorRecord === true;
     const speed = [1, 2, 5, 10].includes(Number(stored?.speed)) ? Number(stored.speed) : 1;
-    return json({ speed, paused: stored?.paused === true, isModerator });
+    return json({ speed, paused: stored?.paused === true, updatedAt: Number(stored?.updatedAt) || 0, isModerator });
   }
   if (pathname === "/game/time-settings" && request.method === "POST") {
-    const moderator = await requireModerator(request, env);
+    let moderator;
+    try { moderator = await requireModerator(request, env); }
+    catch (error) { return json({ error: error.message || "Moderatör yetkisi gerekli." }, 403); }
     const body = await request.json().catch(() => ({}));
     const current = await dbRequest("settings/gameTime", env) || {};
     const speed = body.speed === undefined ? ([1, 2, 5, 10].includes(Number(current.speed)) ? Number(current.speed) : 1) : Number(body.speed);
