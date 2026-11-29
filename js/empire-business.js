@@ -202,15 +202,20 @@ function assignShelterStaff(id,staffId,targetId,job){const d=shelterStaffData(id
 function processCrystalMachines(){
  const e=economy(),d=shelterStaffData();let changed=false;
  for(const c of state.containers||[]){
-  const workers=d.hired.filter(p=>Number(p.targetContainerId)===Number(c.id)&&p.arrived&&p.job==='crystal');if(!workers.length)continue;
+  const workers=d.hired.filter(p=>Number(p.targetContainerId)===Number(c.id)&&p.arrived&&p.job==='crystal');
   const s=shelterFor(c.id);if(!s)continue;ensureShelterLayout(s);if(Number(s.installed.chimney)<1)continue;
   for(const r of s.distillationRacks||[])for(const m of r.slots||[]){if(!m)continue;
+   if(!workers.length){
+    if(m.nextTick!=null){m.pausedRemainingTicks=Math.max(1,Number(m.nextTick)-Number(state.tickCount||0));m.nextTick=null;changed=true;}
+    continue;
+   }
+   if(m.nextTick==null&&Number(m.pausedRemainingTicks)>0){m.nextTick=Number(state.tickCount||0)+Number(m.pausedRemainingTicks);m.pausedRemainingTicks=null;changed=true;}
    if(m.nextTick!=null&&Number(state.tickCount)>=Number(m.nextTick)){
     e.crystalKg=+(Number(e.crystalKg)+.5).toFixed(3);m.nextTick=null;changed=true;
     if(m.autoBuyChemical&&Number(e.tucoInventory.chemical)<4&&Number(state.money)>=TUCO_CHEMICAL_PRICE*4){state.money-=TUCO_CHEMICAL_PRICE*4;e.tucoInventory.chemical=Number(e.tucoInventory.chemical)+4;changed=true;}
    }
-   if(m.nextTick==null&&Number(e.tucoInventory.chemical)>=4){e.tucoInventory.chemical=+(Number(e.tucoInventory.chemical)-4).toFixed(2);m.nextTick=Number(state.tickCount||0)+168;m.cycleVersion=2;changed=true;}
-   else if(m.nextTick==null&&m.autoBuyChemical&&Number(state.money)>=TUCO_CHEMICAL_PRICE*4){state.money-=TUCO_CHEMICAL_PRICE*4;e.tucoInventory.chemical=Number(e.tucoInventory.chemical)+4;e.tucoInventory.chemical=+(Number(e.tucoInventory.chemical)-4).toFixed(2);m.nextTick=Number(state.tickCount||0)+168;m.cycleVersion=2;changed=true;}
+   if(m.nextTick==null&&!(Number(m.pausedRemainingTicks)>0)&&Number(e.tucoInventory.chemical)>=4){e.tucoInventory.chemical=+(Number(e.tucoInventory.chemical)-4).toFixed(2);m.nextTick=Number(state.tickCount||0)+168;m.cycleVersion=2;changed=true;}
+   else if(m.nextTick==null&&!(Number(m.pausedRemainingTicks)>0)&&m.autoBuyChemical&&Number(state.money)>=TUCO_CHEMICAL_PRICE*4){state.money-=TUCO_CHEMICAL_PRICE*4;e.tucoInventory.chemical=Number(e.tucoInventory.chemical)+4;e.tucoInventory.chemical=+(Number(e.tucoInventory.chemical)-4).toFixed(2);m.nextTick=Number(state.tickCount||0)+168;m.cycleVersion=2;changed=true;}
   }
  }
  return changed;
