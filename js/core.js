@@ -103,11 +103,6 @@ function cloudSaveUrl(uid, token) {
   const base = firebaseConfig.databaseURL.replace(/\/$/, "");
   return `${base}/users/${encodeURIComponent(uid)}/gameSave.json?auth=${encodeURIComponent(token)}`;
 }
-function cloudResetUrl(uid, token) {
-  const base = firebaseConfig.databaseURL.replace(/\/$/, "");
-  return `${base}/users/${encodeURIComponent(uid)}/gameResetAt.json?auth=${encodeURIComponent(token)}`;
-}
-
 async function writeCloudSave() {
   const uid = activeSaveUid;
   if (!uid) return;
@@ -115,15 +110,7 @@ async function writeCloudSave() {
   const user = auth.currentUser;
   if (!user || user.uid !== uid) return;
   const token = await user.getIdToken();
-  const resetResponse = await fetch(cloudResetUrl(uid, token));
-  if (!resetResponse.ok) throw new Error(`Kayıt sıfırlama kontrolü başarısız (${resetResponse.status}).`);
-  const currentResetAt = Number(await resetResponse.json()) || 0;
-  if (currentResetAt !== activeSaveResetAt) {
-    activeSaveUid = null;
-    alert('Oyun kaydın yönetici tarafından sıfırlandı. Yeni kayıtla devam etmek için sayfa yenilenecek.');
-    setTimeout(() => window.location.reload(), 500);
-    return;
-  }
+  // Reset durumu gameSave içindeki atomik sentinel üzerinden kontrol edilir; gameResetAt ayrıca okunmaz.
   // RTDB transaction prevents an old client save from overwriting an admin reset.
   const app = await getFirebaseApp();
   const { getDatabase, ref, runTransaction } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
@@ -251,9 +238,7 @@ export async function load(uid, timeSettings = {}) {
   }
 
   const token = await user.getIdToken(true);
-  const resetResponse = await fetch(cloudResetUrl(uid, token));
-  if (!resetResponse.ok) throw new Error(`Kayıt sıfırlama bilgisi okunamadı (${resetResponse.status}).`);
-  activeSaveResetAt = Number(await resetResponse.json()) || 0;
+  activeSaveResetAt = 0;
   const response = await fetch(cloudSaveUrl(uid, token));
 
   if (!response.ok) {
