@@ -53,6 +53,7 @@ export const state = makeFreshState();
 
 /* ---------- KAYIT ---------- */
 let activeSaveUid = null;
+let activeSaveResetAt = 0;
 let remoteSaveTimer = null;
 let remoteSaveQueue = Promise.resolve();
 
@@ -80,6 +81,10 @@ function cloudSaveUrl(uid, token) {
   const base = firebaseConfig.databaseURL.replace(/\/$/, "");
   return `${base}/users/${encodeURIComponent(uid)}/gameSave.json?auth=${encodeURIComponent(token)}`;
 }
+function cloudResetUrl(uid, token) {
+  const base = firebaseConfig.databaseURL.replace(/\/$/, "");
+  return `${base}/users/${encodeURIComponent(uid)}/gameResetAt.json?auth=${encodeURIComponent(token)}`;
+}
 
 async function writeCloudSave() {
   const uid = activeSaveUid;
@@ -90,6 +95,15 @@ async function writeCloudSave() {
   if (!user || user.uid !== uid) return;
 
   const token = await user.getIdToken(true);
+  const resetResponse = await fetch(cloudResetUrl(uid, token));
+  if (!resetResponse.ok) throw new Error(`Kayıt sıfırlama kontrolü başarısız (${resetResponse.status}).`);
+  const currentResetAt = Number(await resetResponse.json()) || 0;
+  if (currentResetAt !== activeSaveResetAt) {
+    activeSaveUid = null;
+    alert('Oyun kaydın yönetici tarafından sıfırlandı. Yeni kayıtla devam etmek için sayfa yenilenecek.');
+    setTimeout(() => window.location.reload(), 500);
+    return;
+  }
   const response = await fetch(cloudSaveUrl(uid, token), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -209,6 +223,9 @@ export async function load(uid, timeSettings = {}) {
   }
 
   const token = await user.getIdToken(true);
+  const resetResponse = await fetch(cloudResetUrl(uid, token));
+  if (!resetResponse.ok) throw new Error(`Kayıt sıfırlama bilgisi okunamadı (${resetResponse.status}).`);
+  activeSaveResetAt = Number(await resetResponse.json()) || 0;
   const response = await fetch(cloudSaveUrl(uid, token));
 
   if (!response.ok) {
