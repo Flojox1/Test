@@ -226,8 +226,13 @@ function restrictionActive(record){if(record===true)return true;if(!record||type
 async function handleChatSend(request,env){
  const token=request.headers.get("Authorization")?.replace(/^Bearer\s+/i,"");if(!token)return json({error:"Oturum gerekli."},401);
  const user=await verifyFirebaseToken(token,env),body=await request.json().catch(()=>({}));
- const text=String(body.text||"").trim().slice(0,200),name=String(body.name||"").trim().slice(0,40);
- if(!text||!name)return json({error:"Mesaj boş olamaz."},400);
+ if(!user.emailVerified)return json({error:"Doğrulanmış hesap gerekli."},403);
+ const text=String(body.text||"").trim().slice(0,200);
+ // İsim istemciden alınmaz: başkasının adıyla yazılmasını önlemek için sunucuda profilden okunur.
+ const profileName=await dbRequest(`users/${encodeURIComponent(user.uid)}/profile/name`,env);
+ const name=typeof profileName==="string"?profileName.trim().slice(0,40):"";
+ if(!name)return json({error:"Oyuncu adın bulunamadı. Profilini kontrol et."},400);
+ if(!text)return json({error:"Mesaj boş olamaz."},400);
  const isMod=user.uid===ADMIN_UID||(await dbRequest(`moderators/${encodeURIComponent(user.uid)}`,env))===true;
  if(!isMod&&(await dbRequest("settings/chatEnabled",env))===false)return json({error:"Sohbet moderatör tarafından kapatıldı."},403);
  for(const kind of ["banned","muted"]){const path=`${kind}/${encodeURIComponent(user.uid)}`,record=await dbRequest(path,env);if(!isMod&&restrictionActive(record)){if(record!==true&&Number(record.until)<=Date.now())await dbRequest(path,env,"DELETE");else return json({error:(kind==="banned"?"Sohbetten banlandın. ":"Sohbette susturuldun. ")+String(record.reason||"")},403);}}
@@ -354,15 +359,38 @@ async function handleGameApi(request, env, pathname) {
   return json({ error: "Oyun servisi bulunamadı." }, 404);
 }
 
+const ADMIN_LOGIN_MAX_FAILS = 5;
+const ADMIN_LOGIN_WINDOW_SEC = 900; // 15 dk
+
+function timingSafeEqualHex(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 async function handleAdminLogin(request, env) {
   const body = await request.json().catch(() => ({}));
   if (!env.ADMIN_PASSWORD) return json({ error: "Cloudflare'da ADMIN_PASSWORD secret tanımlı değil." }, 503);
-  const supplied = String(body.password || "");
-  const a = await sha256(supplied);
+
+  // IP başına hatalı deneme sınırı (KV'de tutulur). KV atomik olmadığı için çok eşzamanlı
+  // saldırıda birkaç deneme fazladan geçebilir; yine de kaba kuvveti ciddi biçimde yavaşlatır.
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const limitKey = `admin-login:${ip}`;
+  const record = await env.EMAIL_CODES.get(limitKey, "json");
+  if (record && record.fails >= ADMIN_LOGIN_MAX_FAILS) {
+    return json({ error: "Çok fazla hatalı deneme. 15 dakika sonra tekrar dene." }, 429);
+  }
+
+  const a = await sha256(String(body.password || ""));
   const b = await sha256(String(env.ADMIN_PASSWORD));
-  if (String(body.username || "").trim().toLowerCase() !== "admin" || a !== b) {
+  const userOk = String(body.username || "").trim().toLowerCase() === "admin";
+  const passOk = timingSafeEqualHex(a, b);
+  if (!userOk || !passOk) {
+    await env.EMAIL_CODES.put(limitKey, JSON.stringify({ fails: (record?.fails || 0) + 1 }), { expirationTtl: ADMIN_LOGIN_WINDOW_SEC });
     return json({ error: "Yönetici kullanıcı adı veya şifresi hatalı." }, 401);
   }
+  if (record) await env.EMAIL_CODES.delete(limitKey);
   return json({ customToken: await signAdminCustomToken(env) });
 }
 
@@ -437,7 +465,9 @@ async function handleAdminApi(request, env, pathname) {
       await dbRequest(savePath, env, "PATCH", { money: newMoney });
       return json({ success: true, money: newMoney });
     } else if (body.action === "reset") {
-      await dbRequest(`users/${encodeURIComponent(uid)}/gameSave`, env, "PUT", null);
+      // gameResetAt da güncellenir: çevrimiçi oyuncunun istemcisi eski kaydı geri yazmasın,
+      // sıfırlamayı fark edip sayfayı yenilesin (toplu sıfırlamayla aynı mekanizma).
+      await dbRequest(`users/${encodeURIComponent(uid)}`, env, "PATCH", { gameSave: null, gameResetAt: Date.now() });
     } else if (body.action === "ban" || body.action === "unban") {
       const banned = body.action === "ban";
       await dbRequest(`banned/${encodeURIComponent(uid)}`, env, "PUT", banned ? true : null);

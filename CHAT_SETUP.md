@@ -24,16 +24,15 @@ Realtime Database → Rules bölümüne aşağıdaki kuralları yapıştırıp P
   "rules": {
     "chat": {
       ".read": "auth != null && auth.token.email_verified == true",
-      "$messageId": {
-        ".write": "auth != null && auth.token.email_verified == true && !data.exists()",
-        ".validate": "newData.hasChildren(['name', 'text', 'ts']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 20 && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 200 && newData.child('ts').isNumber()"
-      }
+      ".write": false
     }
   }
 }
 ```
 
-Bu kurallar yalnızca oturum açmış kullanıcıların sohbeti okumasına ve yeni mesaj eklemesine izin verir; mevcut mesajları değiştirmeyi engeller. Herkese açık test kurallarını (read/write true) kullanma.
+> **Önemli:** Mesajlar yalnızca Cloudflare Worker (`/chat/send`) üzerinden yazılır. Worker servis hesabıyla yazdığı için kuralları atlar; istemcilerin `chat` düğümüne **doğrudan yazması kapalı** olmalıdır. Aksi halde herkes Worker'daki susturma/ban kontrolünü atlayıp sahte `isMod` / `system` (⚖️ MODERASYON) mesajları ya da başkasının `uid`'iyle mesaj yazabilir. Bu kuralı Firebase Console → Realtime Database → Rules bölümünden yayınla. (Diğer düğümlerin — `users`, `settings`, `presence` vb. — kuralları kendi projene özeldir; bu örnek yalnızca `chat` içindir ve tüm kural dosyanın yerine geçmez.)
+
+Bu kurallar doğrulanmış kullanıcıların sohbeti okumasına izin verir, istemciden yazmayı engeller. Herkese açık test kurallarını (read/write true) kullanma.
 
 ## 5. Web yapılandırmasını GitHub'a ekle
 GitHub'da js/config.js dosyasını aç. Firebase Console'daki web config değerlerini aynı isimli alanlara yapıştır. databaseURL alanı Realtime Database URL'si olmalı. Commit changes ile kaydet.

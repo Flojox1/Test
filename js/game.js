@@ -9,7 +9,7 @@ import {
   computeDuration, currentContamRisk, getSpeedMultiplier,
   addMushroom, sellFromStock, getTypeSalePrice, getTypeBasePrice,
   climateYieldMult, estimateContamRisk,
-  ownsPlot, plotContainers
+  ownsPlot, plotContainers, isOwnMoneyEcho
 } from './core.js';
 
 import {
@@ -1853,7 +1853,8 @@ export async function init(uid) {
     onValue(ref(db, `users/${uid}/gameSave/money`), snap => {
       if (!snap.exists()) return;
       const remoteMoney = Number(snap.val());
-      if (Number.isFinite(remoteMoney) && remoteMoney !== state.money) {
+      // Yalnızca dışarıdan (yönetici) gelen değişiklikleri uygula; kendi yazımızın yankısını yok say.
+      if (Number.isFinite(remoteMoney) && remoteMoney !== state.money && !isOwnMoneyEcho(remoteMoney)) {
         state.money = remoteMoney;
         render();
       }

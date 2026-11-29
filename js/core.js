@@ -78,6 +78,20 @@ function applySave(parsed) {
   normalizeState();
 }
 
+// Bu istemcinin buluta yazdığı son bakiyeler. Canlı bakiye dinleyicisi kendi yazımızın
+// yankısını "yönetici değişikliği" sanıp yerel bakiyenin üzerine yazmasın diye tutulur
+// (aksi halde kayıttan hemen sonra yapılan harcama/maaş geri alınabiliyordu).
+const recentWrittenMoney = [];
+function rememberMoney(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return;
+  recentWrittenMoney.push(n);
+  if (recentWrittenMoney.length > 8) recentWrittenMoney.shift();
+}
+export function isOwnMoneyEcho(value) {
+  return recentWrittenMoney.includes(Number(value));
+}
+
 function cloudSaveUrl(uid, token) {
   const base = firebaseConfig.databaseURL.replace(/\/$/, "");
   return `${base}/users/${encodeURIComponent(uid)}/gameSave.json?auth=${encodeURIComponent(token)}`;
@@ -105,10 +119,12 @@ async function writeCloudSave() {
     setTimeout(() => window.location.reload(), 500);
     return;
   }
+  const payload = JSON.stringify(state);
+  rememberMoney(state.money);   // payload ile aynı anda (arada await yok), tutarlı
   const response = await fetch(cloudSaveUrl(uid, token), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(state)
+    body: payload
   });
 
   if (!response.ok) {
@@ -251,6 +267,10 @@ export async function load(uid, timeSettings = {}) {
   } else {
     throw new Error("Firebase'deki oyun kaydı okunamadı. Kayıt korunuyor ve buluta yazım kapalı.");
   }
+
+  // Buluttan yüklenen bakiye bu istemcinin bildiği değerdir; ilk dinleyici bildirimi
+  // çevrimdışı ilerlemeyi (ör. maaş düşüşü) eski değerle ezmesin.
+  rememberMoney(state.money);
 
   // Çevrimdışı ilerleme oyuncu başına hesaplanır ve en fazla 30 dakika sayılır.
   // Moderatörün ortak hız/durdurma ayarı çevrimdışı süreye de uygulanır.

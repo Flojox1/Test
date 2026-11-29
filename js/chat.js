@@ -240,7 +240,8 @@ export async function initChat() {
     onChildAdded(chatRef, (snap) => {
       const msg = snap.val();
       if (!msg) return;
-      addMessage(msg, msg.name === myName, snap.key);
+      // Kimlik uid ile doğrulanır; isim herkesçe taklit edilebilir.
+      addMessage(msg, msg.uid ? msg.uid === myUid : msg.name === myName, snap.key);
     });
     onChildRemoved(chatRef, snap => {
       const removed = chatMessages.querySelector(`[data-message-id="${snap.key}"]`);
