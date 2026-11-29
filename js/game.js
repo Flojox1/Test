@@ -735,7 +735,7 @@ function escapeLeaderboardText(value) {
 }
 export async function renderLeaderboard() {
   if (leaderboardRefreshTimer) clearInterval(leaderboardRefreshTimer);
-  leaderboardRefreshTimer = setInterval(() => { if (activeTab === 'leaderboard') loadLeaderboardData(); }, 30000);
+  leaderboardRefreshTimer = setInterval(() => { if (activeTab === 'leaderboard') loadLeaderboardData(); }, 120000);
   tabContent.innerHTML = `<div class="section-head"><h2>🏆 Liderlik Tablosu</h2><button class="btn btn-ghost" data-action="refreshLeaderboard" type="button">Yenile</button></div>
     <div class="leaderboard-summary" id="leaderboardSummary">Servet sıralaması yükleniyor...</div>
     <div class="leaderboard-list" id="leaderboardList"><div class="hint">Liderlik tablosu yükleniyor...</div></div>`;
@@ -780,7 +780,7 @@ async function startOnlinePresence(uid) {
     } catch(error){console.warn('Çevrimiçi durumu güncellenemedi:',error);}
     finally{sending=false;}
   };
-  const start=()=>{if(timer)clearInterval(timer);active=true;sendPresence('heartbeat');timer=setInterval(()=>sendPresence('heartbeat'),25000);};
+  const start=()=>{if(timer)clearInterval(timer);active=true;sendPresence('heartbeat');timer=setInterval(()=>sendPresence('heartbeat'),120000);};
   const leave=()=>{if(!active)return;active=false;if(timer)clearInterval(timer);timer=null;sendPresence('leave',true);};
   start();window.addEventListener('pagehide',leave);window.addEventListener('pageshow',()=>{if(!active)start();});
 }
