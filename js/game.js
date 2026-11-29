@@ -2023,7 +2023,6 @@ function updateFirstGrowTutorial(){
  if(step===4&&activeTab==='pazar')step=5;
  if(step===7&&activeTab==='uretim')step=8;
  if(step===8&&modalBack.classList.contains('on'))step=9;
- if(step===2&&first)step=11;
  if(step===5){
    const recipe=TUTORIAL_RECIPE();
    const inCart=Object.entries(recipe).every(([k,v])=>(Number(state.cart?.[k])||0)>=(Number(v)-(Number(state.inventory?.[k])||0)));
