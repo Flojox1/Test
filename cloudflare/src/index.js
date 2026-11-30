@@ -634,11 +634,18 @@ async function handleAdminApi(request, env, pathname) {
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
-      // One-time migration: remove legacy avatar data from leaderboard rows.
-      const migrationPath = 'maintenance/publicLeaderboardAvatarCleanupV1';
+      // Dakikalik gorev yalnizca hafif playerMoney indeksini okur.
+      if (event.cron === "*/1 * * * *") {
+        await refreshPublicLeaderboard(env);
+        return;
+      }
+
+      // Mevcut 8 saatlik temizlik aynen korunur.
+      if (event.cron !== "0 */8 * * *") return;
+      const migrationPath = "maintenance/publicLeaderboardAvatarCleanupV1";
       if (await dbRequest(migrationPath, env) !== true) {
-        const leaderboard = await dbRequest('publicLeaderboard', env) || {};
-        const entries = Object.entries(leaderboard).filter(([, row]) => row && typeof row === 'object');
+        const leaderboard = await dbRequest("publicLeaderboard", env) || {};
+        const entries = Object.entries(leaderboard).filter(([, row]) => row && typeof row === "object");
         for (let offset = 0; offset < entries.length; offset += 20) {
           await Promise.all(entries.slice(offset, offset + 20).map(async ([uid, row]) => {
             const [userRecord, banRecord] = await Promise.all([
@@ -647,18 +654,17 @@ export default {
             ]);
             if (!userRecord || restrictionActive(banRecord)) {
               await Promise.all([
-                dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, 'DELETE'),
-                dbRequest(`publicProfiles/${encodeURIComponent(uid)}`, env, 'DELETE')
+                dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE"),
+                dbRequest(`publicProfiles/${encodeURIComponent(uid)}`, env, "DELETE")
               ]);
-            } else if (Object.prototype.hasOwnProperty.call(row, 'avatarDataUrl')) {
-              await dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, 'PATCH', { avatarDataUrl: null });
+            } else if (Object.prototype.hasOwnProperty.call(row, "avatarDataUrl")) {
+              await dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "PATCH", { avatarDataUrl: null });
             }
           }));
         }
-        await dbRequest(migrationPath, env, 'PUT', true);
+        await dbRequest(migrationPath, env, "PUT", true);
       }
-      // Preserve the existing 8-hour chat cleanup.
-      await dbRequest('chat', env, 'DELETE');
+      await dbRequest("chat", env, "DELETE");
     })());
   },
   async fetch(request, env) {
