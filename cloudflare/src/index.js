@@ -303,6 +303,87 @@ async function dbRequest(path, env, method = "GET", value) {
   return body;
 }
 
+async function writePlayerMoney(uid, money, name, env) {
+  const amount = Number(money);
+  if (!uid || uid === ADMIN_UID || !Number.isFinite(amount)) return;
+  const entry = {
+    uid,
+    name: String(name || "İsimsiz oyuncu").trim().slice(0, 20) || "İsimsiz oyuncu",
+    money: amount,
+    updatedAt: Date.now()
+  };
+  await dbRequest(`playerMoney/${encodeURIComponent(uid)}`, env, "PUT", entry);
+}
+
+async function seedPlayerMoneyIndex(env) {
+  const migrationPath = "maintenance/playerMoneyIndexV1";
+  if (await dbRequest(migrationPath, env) === true) return;
+
+  // One-time migration only: existing balances are copied once. Normal minute
+  // refreshes never read the large /users tree or download game saves.
+  const users = await dbRequest("users", env) || {};
+  const entries = Object.entries(users).filter(([uid, record]) =>
+    uid !== ADMIN_UID && record?.gameSave?.schemaVersion === 2 &&
+    Number.isFinite(Number(record.gameSave.money))
+  );
+  for (let offset = 0; offset < entries.length; offset += 20) {
+    await Promise.all(entries.slice(offset, offset + 20).map(([uid, record]) =>
+      writePlayerMoney(uid, record.gameSave.money,
+        record.profile?.name || record.gameSave.playerName || "İsimsiz oyuncu", env)
+    ));
+  }
+  await dbRequest(migrationPath, env, "PUT", true);
+}
+
+async function refreshPublicLeaderboard(env) {
+  await seedPlayerMoneyIndex(env);
+  const [balances, currentRows, bans] = await Promise.all([
+    dbRequest("playerMoney", env),
+    dbRequest("publicLeaderboard", env),
+    dbRequest("banned", env)
+  ]);
+  const index = balances && typeof balances === "object" ? balances : {};
+  const existing = currentRows && typeof currentRows === "object" ? currentRows : {};
+  const banned = bans && typeof bans === "object" ? bans : {};
+  const desiredIds = new Set();
+  const writes = [];
+  const deletes = [];
+
+  for (const [uid, balance] of Object.entries(index)) {
+    if (!balance || typeof balance !== "object" || uid === ADMIN_UID) continue;
+    if (!Number.isFinite(Number(balance.money))) continue;
+    if (restrictionActive(banned[uid])) {
+      if (existing[uid]) deletes.push(uid);
+      continue;
+    }
+    desiredIds.add(uid);
+    const name = String(balance.name || "İsimsiz oyuncu").trim().slice(0, 20) || "İsimsiz oyuncu";
+    const money = Number(balance.money);
+    const current = existing[uid];
+    if (!current || Number(current.money) !== money || String(current.name || "") !== name) {
+      writes.push([uid, {
+        uid, name, money,
+        updatedAt: Number(balance.updatedAt) || Date.now()
+      }]);
+    }
+  }
+
+  for (const uid of Object.keys(existing)) {
+    if (!desiredIds.has(uid) && !deletes.includes(uid)) deletes.push(uid);
+  }
+
+  for (let offset = 0; offset < writes.length; offset += 20) {
+    await Promise.all(writes.slice(offset, offset + 20).map(([uid, row]) =>
+      dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "PUT", row)
+    ));
+  }
+  for (let offset = 0; offset < deletes.length; offset += 20) {
+    await Promise.all(deletes.slice(offset, offset + 20).map(uid =>
+      dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE")
+    ));
+  }
+}
+
 
 async function handleGameApi(request, env, pathname) {
   const idToken = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
@@ -364,23 +445,22 @@ async function handleGameApi(request, env, pathname) {
     if (!save || save.schemaVersion !== 2 || !Number.isFinite(Number(save.money))) {
       return json({ error: "Geçerli oyun kaydı bulunamadı." }, 409);
     }
-    const entry = {
-      uid: user.uid,
-      name: String(profile?.name || save.playerName || "İsimsiz oyuncu").trim().slice(0, 20) || "İsimsiz oyuncu",
-      money: Number(save.money),
-      updatedAt: Date.now()
-    };
-    await dbRequest(`publicLeaderboard/${encodeURIComponent(user.uid)}`, env, "PUT", entry);
+    await writePlayerMoney(user.uid, save.money,
+      profile?.name || save.playerName || "İsimsiz oyuncu", env);
     return json({ success: true });
   }
   if (pathname === "/game/leaderboard" && request.method === "GET") {
-    const users = await dbRequest("users", env) || {};
-    const players = Object.entries(users)
-      .filter(([uid, record]) => uid !== ADMIN_UID && record?.gameSave && Number.isFinite(Number(record.gameSave.money)))
-      .map(([uid, record]) => ({
+    const [balances, bans] = await Promise.all([
+      dbRequest("playerMoney", env),
+      dbRequest("banned", env)
+    ]);
+    const players = Object.entries(balances || {})
+      .filter(([uid, row]) => uid !== ADMIN_UID && row &&
+        Number.isFinite(Number(row.money)) && !restrictionActive(bans?.[uid]))
+      .map(([uid, row]) => ({
         uid,
-        name: String(record.profile?.name || record.gameSave.playerName || "İsimsiz oyuncu").trim().slice(0, 20) || "İsimsiz oyuncu",
-        money: Number(record.gameSave.money)
+        name: String(row.name || "İsimsiz oyuncu").trim().slice(0, 20) || "İsimsiz oyuncu",
+        money: Number(row.money)
       }))
       .sort((a, b) => b.money - a.money || a.name.localeCompare(b.name, "tr"));
     const myIndex = players.findIndex(player => player.uid === user.uid);
@@ -436,7 +516,8 @@ async function handleAdminApi(request, env, pathname) {
     for (let offset = 0; offset < ids.length; offset += 20) {
       await Promise.all(ids.slice(offset, offset + 20).flatMap(uid => [
         dbRequest(`users/${encodeURIComponent(uid)}`, env, "PATCH", { gameSave: { schemaVersion: 0, resetAt }, gameResetAt: resetAt }),
-        dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE")
+        dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE"),
+        dbRequest(`playerMoney/${encodeURIComponent(uid)}`, env, "DELETE")
       ]));
     }
     return json({ success: true, resetCount: ids.length, resetAt });
@@ -475,7 +556,7 @@ async function handleAdminApi(request, env, pathname) {
       const accessToken=await getGoogleAccessToken(env),sa=JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
       const response=await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${sa.project_id}/accounts:delete`,{method:"POST",headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json"},body:JSON.stringify({localId:uid})});
       if(!response.ok)throw new Error("Firebase hesabı silinemedi; veritabanı kaydı korunuyor.");
-      await Promise.all([dbRequest(`users/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`banned/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`muted/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`moderators/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`publicProfiles/${encodeURIComponent(uid)}`,env,"DELETE")]);
+      await Promise.all([dbRequest(`users/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`banned/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`muted/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`moderators/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`publicProfiles/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`playerMoney/${encodeURIComponent(uid)}`,env,"DELETE")]);
       const messages=await dbRequest("chat",env)||{};
       await Promise.all(Object.entries(messages).filter(([,msg])=>msg?.uid===uid).map(([id])=>dbRequest(`chat/${encodeURIComponent(id)}`,env,"DELETE")));
     } else if (body.action === "addMoney") {
@@ -488,6 +569,8 @@ async function handleAdminApi(request, env, pathname) {
       if (!Number.isSafeInteger(Math.round(newMoney))) return json({ error: "Oyuncunun yeni para bakiyesi güvenli sayı sınırını aşıyor." }, 400);
       // Update only the balance so an active player's other save fields are not replaced.
       await dbRequest(savePath, env, "PATCH", { money: newMoney });
+      const profileName = await dbRequest(`users/${encodeURIComponent(uid)}/profile/name`, env);
+      await writePlayerMoney(uid, newMoney, profileName || save.playerName, env);
       return json({ success: true, money: newMoney });
     } else if (body.action === "removeMoney") {
       const savePath = `users/${encodeURIComponent(uid)}/gameSave`;
@@ -499,6 +582,8 @@ async function handleAdminApi(request, env, pathname) {
       if (amount > currentMoney) return json({ error: "Oyuncunun bakiyesi bu miktarı çıkarmak için yetersiz." }, 400);
       const newMoney = currentMoney - amount;
       await dbRequest(savePath, env, "PATCH", { money: newMoney });
+      const profileName = await dbRequest(`users/${encodeURIComponent(uid)}/profile/name`, env);
+      await writePlayerMoney(uid, newMoney, profileName || save.playerName, env);
       return json({ success: true, money: newMoney });
     } else if (body.action === "reset") {
       // gameResetAt da güncellenir: çevrimiçi oyuncunun istemcisi eski kaydı geri yazmasın,
@@ -506,7 +591,8 @@ async function handleAdminApi(request, env, pathname) {
       const resetAt = Date.now();
       await Promise.all([
         dbRequest(`users/${encodeURIComponent(uid)}`, env, "PATCH", { gameSave: { schemaVersion: 0, resetAt }, gameResetAt: resetAt }),
-        dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE")
+        dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE"),
+        dbRequest(`playerMoney/${encodeURIComponent(uid)}`, env, "DELETE")
       ]);
     } else if (body.action === "ban" || body.action === "unban") {
       const banned = body.action === "ban";
@@ -548,11 +634,18 @@ async function handleAdminApi(request, env, pathname) {
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
-      // One-time migration: remove legacy avatar data from leaderboard rows.
-      const migrationPath = 'maintenance/publicLeaderboardAvatarCleanupV1';
+      // Dakikalik gorev yalnizca hafif playerMoney indeksini okur.
+      if (event.cron === "*/1 * * * *") {
+        await refreshPublicLeaderboard(env);
+        return;
+      }
+
+      // Mevcut 8 saatlik temizlik aynen korunur.
+      if (event.cron !== "0 */8 * * *") return;
+      const migrationPath = "maintenance/publicLeaderboardAvatarCleanupV1";
       if (await dbRequest(migrationPath, env) !== true) {
-        const leaderboard = await dbRequest('publicLeaderboard', env) || {};
-        const entries = Object.entries(leaderboard).filter(([, row]) => row && typeof row === 'object');
+        const leaderboard = await dbRequest("publicLeaderboard", env) || {};
+        const entries = Object.entries(leaderboard).filter(([, row]) => row && typeof row === "object");
         for (let offset = 0; offset < entries.length; offset += 20) {
           await Promise.all(entries.slice(offset, offset + 20).map(async ([uid, row]) => {
             const [userRecord, banRecord] = await Promise.all([
@@ -561,18 +654,17 @@ export default {
             ]);
             if (!userRecord || restrictionActive(banRecord)) {
               await Promise.all([
-                dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, 'DELETE'),
-                dbRequest(`publicProfiles/${encodeURIComponent(uid)}`, env, 'DELETE')
+                dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE"),
+                dbRequest(`publicProfiles/${encodeURIComponent(uid)}`, env, "DELETE")
               ]);
-            } else if (Object.prototype.hasOwnProperty.call(row, 'avatarDataUrl')) {
-              await dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, 'PATCH', { avatarDataUrl: null });
+            } else if (Object.prototype.hasOwnProperty.call(row, "avatarDataUrl")) {
+              await dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "PATCH", { avatarDataUrl: null });
             }
           }));
         }
-        await dbRequest(migrationPath, env, 'PUT', true);
+        await dbRequest(migrationPath, env, "PUT", true);
       }
-      // Preserve the existing 8-hour chat cleanup.
-      await dbRequest('chat', env, 'DELETE');
+      await dbRequest("chat", env, "DELETE");
     })());
   },
   async fetch(request, env) {

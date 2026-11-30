@@ -86,6 +86,7 @@ const recentWrittenMoney = [];
 const MONEY_ECHO_TTL_MS = 10000;
 let lastLeaderboardSyncAt = 0;
 let lastLeaderboardSyncMoney = null;
+let lastLeaderboardSyncName = null;
 let lastPublicProfileSyncAt = 0;
 let lastPublicProfileName = null;
 function pruneRecentMoney() {
@@ -177,17 +178,27 @@ async function writeCloudSave() {
       console.warn('Firebase herkese açık profil özeti güncellenemedi:', error);
     }
   }
-  // Throttle leaderboard writes: money must have changed AND 60 seconds must have elapsed.
-  if (Number(state.money) !== lastLeaderboardSyncMoney && Date.now() - lastLeaderboardSyncAt >= 60000) {
+  // Liderlik verisi doğrudan publicLeaderboard'a yazılmaz. Worker, doğrulanmış
+  // oyun kaydından hafif playerMoney indeksini günceller; zamanlanmış görev de
+  // bu indeksi dakikada bir publicLeaderboard'a yansıtır.
+  const currentMoney = Number(state.money) || 0;
+  const publicName = lastPublicProfileName || String(state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
+  if ((currentMoney !== lastLeaderboardSyncMoney || publicName !== lastLeaderboardSyncName) &&
+      Date.now() - lastLeaderboardSyncAt >= 60000) {
     try {
-      const publicName = lastPublicProfileName || String(state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
-      await set(ref(db, `publicLeaderboard/${uid}`), {
-        uid, name: publicName, money: Number(state.money) || 0, updatedAt: Date.now()
+      const syncResponse = await fetch('https://email.akar4dogukan.workers.dev/game/leaderboard-sync', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
       });
+      const syncResult = await syncResponse.json().catch(() => ({}));
+      if (!syncResponse.ok) throw new Error(syncResult.error || `HTTP ${syncResponse.status}`);
       lastLeaderboardSyncAt = Date.now();
-      lastLeaderboardSyncMoney = Number(state.money);
+      lastLeaderboardSyncMoney = currentMoney;
+      lastLeaderboardSyncName = publicName;
     } catch (error) {
-      console.warn('Firebase liderlik özeti güncellenemedi (güvenlik kuralı kontrol edilmeli):', error);
+      // Liderlik senkronu başarısız olsa bile ana oyun kaydı başarılı kalır;
+      // sonraki kayıt döngüsü senkronu tekrar dener.
+      console.warn('Liderlik para indeksi güncellenemedi:', error);
     }
   }
 }
