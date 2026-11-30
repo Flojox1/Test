@@ -509,6 +509,11 @@ function normalizeState() {
 export async function load(uid, timeSettings = {}) {
   if (!uid) throw new Error("Hesap kimliği bulunamadı.");
 
+  // Hesap değişiminde önce önceki hesabın devam eden yazımını bitir;
+  // aksi halde eski istek yeni hesabın kayıt durumunu/UID'sini etkileyebilir.
+  if (saveInFlight) {
+    try { await saveInFlight; } catch { /* Hata zaten kayıt göstergesinde raporlandı. */ }
+  }
   // Bulut kaydı başarıyla okunup doğrulanana kadar otomatik bulut yazımını kapalı tut.
   // Böylece başka cihazdaki boş başlangıç durumu mevcut kaydın üzerine yazamaz.
   activeSaveUid = null;
