@@ -539,8 +539,22 @@ async function handleAdminApi(request, env, pathname) {
 
 export default {
   async scheduled(event, env, ctx) {
-    // Clear the public chat every 8 hours, matching the existing moderation policy.
-    ctx.waitUntil(dbRequest('chat', env, 'DELETE'));
+    ctx.waitUntil((async () => {
+      // One-time migration: remove legacy avatar data from leaderboard rows.
+      const migrationPath = 'maintenance/publicLeaderboardAvatarCleanupV1';
+      if (await dbRequest(migrationPath, env) !== true) {
+        const leaderboard = await dbRequest('publicLeaderboard', env) || {};
+        const entries = Object.entries(leaderboard).filter(([, row]) => row && Object.prototype.hasOwnProperty.call(row, 'avatarDataUrl'));
+        for (let offset = 0; offset < entries.length; offset += 20) {
+          await Promise.all(entries.slice(offset, offset + 20).map(([uid]) =>
+            dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, 'PATCH', { avatarDataUrl: null })
+          ));
+        }
+        await dbRequest(migrationPath, env, 'PUT', true);
+      }
+      // Preserve the existing 8-hour chat cleanup.
+      await dbRequest('chat', env, 'DELETE');
+    })());
   },
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "*";
