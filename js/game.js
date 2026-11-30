@@ -1922,9 +1922,9 @@ export async function init(uid) {
   startInterval();
   setInterval(() => renderLive(), 250);
   setInterval(() => updateFirstGrowTutorial(), 700);
-  // Oyun simülasyonundaki ilerleme de sık aralıklarla Firebase'e aktarılır.
-  // Kullanıcı işlemleri save() çağırdığı anda ayrıca kısa gecikmeyle yazılır.
-  setInterval(() => save(), 1000);
+  // Simülasyon ilerlemesi 5 saniyede bir yedeklenir; oyuncu işlemleri save() ile 150 ms içinde yazılır.
+  // Böylece her saniye gereksiz transaction/read-back trafiği ve kuyruk birikmesi oluşmaz.
+  setInterval(() => save(), 5000);
   if (globalTimePollTimer) clearInterval(globalTimePollTimer);
   if (globalTimeUnsubscribe) globalTimeUnsubscribe();
   globalTimePollTimer = null;
