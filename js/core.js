@@ -86,6 +86,7 @@ const recentWrittenMoney = [];
 const MONEY_ECHO_TTL_MS = 10000;
 let lastLeaderboardSyncAt = 0;
 let lastLeaderboardSyncMoney = null;
+let lastLeaderboardSyncName = null;
 let lastPublicProfileSyncAt = 0;
 let lastPublicProfileName = null;
 function pruneRecentMoney() {
