@@ -321,12 +321,12 @@ async function updateGameSaveMoneyAtomic(uid, delta, env) {
       throw new Error("Firebase oyun kaydı okunamadı (HTTP " + readResponse.status + "): " + raw.slice(0, 300));
     }
     if (!save || save.schemaVersion !== 2 || !Number.isFinite(Number(save.money))) {
-      throw new Error("Oyuncunun henüz geçerli oyun kaydı yok. Önce oyuna giriş yapıp kaydını oluşturmalı.");
+      { const error = new Error("Oyuncunun henüz geçerli oyun kaydı yok. Önce oyuna giriş yapıp kaydını oluşturmalı."); error.status = 409; throw error; }
     }
 
     const currentMoney = Number(save.money);
     if (delta < 0 && -delta > currentMoney) {
-      throw new Error("Oyuncunun bakiyesi bu miktarı çıkarmak için yetersiz.");
+      { const error = new Error("Oyuncunun bakiyesi bu miktarı çıkarmak için yetersiz."); error.status = 400; throw error; }
     }
     const newMoney = currentMoney + delta;
     if (!Number.isSafeInteger(newMoney) || newMoney < 0) {
@@ -334,7 +334,7 @@ async function updateGameSaveMoneyAtomic(uid, delta, env) {
     }
 
     const etag = readResponse.headers.get("ETag");
-    if (!etag) throw new Error("Firebase güvenli para güncellemesi için ETag döndürmedi.");
+    if (!etag) { const error = new Error("Firebase güvenli para güncellemesi için ETag döndürmedi."); error.status = 502; throw error; }
     const updatedSave = { ...save, money: newMoney };
     const writeResponse = await fetch(url.toString(), {
       method: "PUT",
@@ -348,7 +348,7 @@ async function updateGameSaveMoneyAtomic(uid, delta, env) {
     }
     return { money: newMoney, save: updatedSave };
   }
-  throw new Error("Oyun kaydı aynı anda çok sık değişti. Para işlemi uygulanamadı; tekrar dene.");
+  { const error = new Error("Oyun kaydı aynı anda çok sık değişti. Para işlemi uygulanamadı; tekrar dene."); error.status = 409; throw error; }
 }
 
 async function writePlayerMoney(uid, money, name, env) {
@@ -732,7 +732,7 @@ export default {
       return new Response(response.body, { status: response.status, headers });
     } catch (error) {
       console.error(error);
-      return json({ error: error.message || "Sunucu hatası." }, 500, origin);
+      return json({ error: error.message || "Sunucu hatası." }, Number(error.status) || 500, origin);
     }
   }
 };
