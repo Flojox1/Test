@@ -445,23 +445,22 @@ async function handleGameApi(request, env, pathname) {
     if (!save || save.schemaVersion !== 2 || !Number.isFinite(Number(save.money))) {
       return json({ error: "Geçerli oyun kaydı bulunamadı." }, 409);
     }
-    const entry = {
-      uid: user.uid,
-      name: String(profile?.name || save.playerName || "İsimsiz oyuncu").trim().slice(0, 20) || "İsimsiz oyuncu",
-      money: Number(save.money),
-      updatedAt: Date.now()
-    };
-    await dbRequest(`publicLeaderboard/${encodeURIComponent(user.uid)}`, env, "PUT", entry);
+    await writePlayerMoney(user.uid, save.money,
+      profile?.name || save.playerName || "İsimsiz oyuncu", env);
     return json({ success: true });
   }
   if (pathname === "/game/leaderboard" && request.method === "GET") {
-    const users = await dbRequest("users", env) || {};
-    const players = Object.entries(users)
-      .filter(([uid, record]) => uid !== ADMIN_UID && record?.gameSave && Number.isFinite(Number(record.gameSave.money)))
-      .map(([uid, record]) => ({
+    const [balances, bans] = await Promise.all([
+      dbRequest("playerMoney", env),
+      dbRequest("banned", env)
+    ]);
+    const players = Object.entries(balances || {})
+      .filter(([uid, row]) => uid !== ADMIN_UID && row &&
+        Number.isFinite(Number(row.money)) && !restrictionActive(bans?.[uid]))
+      .map(([uid, row]) => ({
         uid,
-        name: String(record.profile?.name || record.gameSave.playerName || "İsimsiz oyuncu").trim().slice(0, 20) || "İsimsiz oyuncu",
-        money: Number(record.gameSave.money)
+        name: String(row.name || "İsimsiz oyuncu").trim().slice(0, 20) || "İsimsiz oyuncu",
+        money: Number(row.money)
       }))
       .sort((a, b) => b.money - a.money || a.name.localeCompare(b.name, "tr"));
     const myIndex = players.findIndex(player => player.uid === user.uid);
@@ -517,7 +516,8 @@ async function handleAdminApi(request, env, pathname) {
     for (let offset = 0; offset < ids.length; offset += 20) {
       await Promise.all(ids.slice(offset, offset + 20).flatMap(uid => [
         dbRequest(`users/${encodeURIComponent(uid)}`, env, "PATCH", { gameSave: { schemaVersion: 0, resetAt }, gameResetAt: resetAt }),
-        dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE")
+        dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE"),
+        dbRequest(`playerMoney/${encodeURIComponent(uid)}`, env, "DELETE")
       ]));
     }
     return json({ success: true, resetCount: ids.length, resetAt });
@@ -569,6 +569,8 @@ async function handleAdminApi(request, env, pathname) {
       if (!Number.isSafeInteger(Math.round(newMoney))) return json({ error: "Oyuncunun yeni para bakiyesi güvenli sayı sınırını aşıyor." }, 400);
       // Update only the balance so an active player's other save fields are not replaced.
       await dbRequest(savePath, env, "PATCH", { money: newMoney });
+      const profileName = await dbRequest(`users/${encodeURIComponent(uid)}/profile/name`, env);
+      await writePlayerMoney(uid, newMoney, profileName || save.playerName, env);
       return json({ success: true, money: newMoney });
     } else if (body.action === "removeMoney") {
       const savePath = `users/${encodeURIComponent(uid)}/gameSave`;
@@ -580,6 +582,8 @@ async function handleAdminApi(request, env, pathname) {
       if (amount > currentMoney) return json({ error: "Oyuncunun bakiyesi bu miktarı çıkarmak için yetersiz." }, 400);
       const newMoney = currentMoney - amount;
       await dbRequest(savePath, env, "PATCH", { money: newMoney });
+      const profileName = await dbRequest(`users/${encodeURIComponent(uid)}/profile/name`, env);
+      await writePlayerMoney(uid, newMoney, profileName || save.playerName, env);
       return json({ success: true, money: newMoney });
     } else if (body.action === "reset") {
       // gameResetAt da güncellenir: çevrimiçi oyuncunun istemcisi eski kaydı geri yazmasın,
@@ -587,7 +591,8 @@ async function handleAdminApi(request, env, pathname) {
       const resetAt = Date.now();
       await Promise.all([
         dbRequest(`users/${encodeURIComponent(uid)}`, env, "PATCH", { gameSave: { schemaVersion: 0, resetAt }, gameResetAt: resetAt }),
-        dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE")
+        dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE"),
+        dbRequest(`playerMoney/${encodeURIComponent(uid)}`, env, "DELETE")
       ]);
     } else if (body.action === "ban" || body.action === "unban") {
       const banned = body.action === "ban";
