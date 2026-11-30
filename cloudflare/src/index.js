@@ -507,7 +507,10 @@ async function handleAdminApi(request, env, pathname) {
       const banned = body.action === "ban";
       await dbRequest(`banned/${encodeURIComponent(uid)}`, env, banned ? "PUT" : "DELETE", banned ? true : undefined);
       await dbRequest("users/"+encodeURIComponent(uid)+"/chatBan", env, banned ? "PUT" : "DELETE", banned ? true : undefined);
-      if (banned) await dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE");
+      if (banned) await Promise.all([
+        dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE"),
+        dbRequest(`publicProfiles/${encodeURIComponent(uid)}`, env, "DELETE")
+      ]);
       const accessToken = await getGoogleAccessToken(env);
       const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
       const response = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${sa.project_id}/accounts:update`, {
