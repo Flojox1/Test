@@ -1,5 +1,5 @@
 import {
-  state, save, load, resetState,
+  state, save, load, resetState, flushSave,
   refreshMarket, refreshMasterPool,
   getMaterialPrice, getMushroomSalePrice,
   containerById, totalStorageCap, storageUsed,
@@ -558,6 +558,8 @@ export function hireMaster(id, containerId) {
   state.masters.push({ ...master, price, containerId: target.id });
   state.availableMasters.splice(idx, 1);
   render(); save();
+  // Usta satın alımı önemli bir ilerleme: debounce/15 sn aralığını beklemeden buluta yaz.
+  flushSave().catch(error => console.error('Usta satın alımı kaydedilemedi:', error));
 }
 
 export function fireMaster(id) {
@@ -1926,7 +1928,7 @@ export async function init(uid) {
   startInterval();
   setInterval(() => renderLive(), 250);
   setInterval(() => updateFirstGrowTutorial(), 700);
-  setInterval(() => save(), 15000);
+  setInterval(() => save(), 5000);
   if (globalTimePollTimer) clearInterval(globalTimePollTimer);
   if (globalTimeUnsubscribe) globalTimeUnsubscribe();
   globalTimePollTimer = null;
@@ -1943,7 +1945,7 @@ export async function init(uid) {
       }, 180000);
     });
   }).catch(error => console.warn('Oyun saati Firebase bağlantısı kurulamadı:', error));
-  window.addEventListener('beforeunload', save);
+  window.addEventListener('beforeunload', () => { flushSave().catch(() => {}); });
   initChat();
 }
 
