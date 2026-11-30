@@ -139,6 +139,8 @@ async function writeCloudSave() {
   // RTDB transaction prevents an old client save from overwriting an admin reset.
   const app = await getFirebaseApp();
   const { getDatabase, ref, runTransaction, get, set } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
+  const saveSnapshot = JSON.stringify(state);
+  const saveTick = Number(state.lastTick) || Date.now();
   let resetDetected = false;
   const result = await runTransaction(ref(getDatabase(app), `users/${uid}/gameSave`), current => {
     if (current && current.schemaVersion === 0 && Number(current.resetAt) !== activeSaveResetAt) {
@@ -156,7 +158,7 @@ async function writeCloudSave() {
   }
   if (!result.committed) throw new Error('Bulut kaydı başka bir işlemle çakıştı; tekrar kaydedilecek.');
   const committedAt = Date.now();
-  clearPendingSave(uid, Number(state.lastTick) || committedAt);
+  clearPendingSave(uid, saveTick);
   if (!remoteSaveTimer) unsavedChanges = false;
   // Public profile/avatar is stored separately so leaderboard refreshes never download images.
   const db = getDatabase(app);
