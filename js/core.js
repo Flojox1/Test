@@ -110,13 +110,29 @@ function cloudSaveUrl(uid, token) {
   return `${base}/users/${encodeURIComponent(uid)}/gameSave.json?auth=${encodeURIComponent(token)}`;
 }
 let unsavedChanges = false;
+
+// Kayıt teşhisi: hata ve başarı durumunu oyun ekranında göster, konsola ayrıntı yaz.
+function reportSaveStatus(status, detail = '') {
+  const diagnostic = { status, detail: String(detail || ''), uid: activeSaveUid ? activeSaveUid.slice(0, 8) : null, at: new Date().toISOString() };
+  if (typeof window !== 'undefined') {
+    window.florodSaveDiagnostics = diagnostic;
+    window.dispatchEvent(new CustomEvent('florod-save-status', { detail: diagnostic }));
+    let box = document.getElementById('florodSaveDiagnostic');
+    if (!box) { box = document.createElement('div'); box.id = 'florodSaveDiagnostic'; box.style.cssText = 'position:fixed;z-index:99999;left:10px;right:10px;bottom:10px;padding:12px 14px;border-radius:9px;font:13px/1.45 Arial,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 3px 18px #0008;display:none'; document.body.appendChild(box); }
+    if (status === 'saved' || status === 'loaded') { box.style.display = 'none'; }
+    else { box.style.display = 'block'; box.style.background = status === 'error' ? '#5b211d' : '#243b25'; box.style.color = '#fff'; box.textContent = (status === 'error' ? 'Firebase kayıt hatası' : 'Firebase kayıt durumu') + '\n' + detail + (diagnostic.uid ? '\nHesap UID: ' + diagnostic.uid + '…' : ''); }
+  }
+  if (status === 'error') console.error('[FloRod Firebase Save Diagnostic]', diagnostic); else console.info('[FloRod Firebase Save Diagnostic]', diagnostic);
+}
 async function writeCloudSave() {
   const uid = activeSaveUid;
   if (!uid) return;
   const auth = await getFirebaseAuth();
   const user = auth.currentUser;
-  if (!user || user.uid !== uid) return;
+  if (!user) throw new Error('Firebase oturumu bulunamadı (auth/current-user-null).');
+  if (user.uid !== uid) throw new Error('Hesap UID uyuşmazlığı (auth/uid-mismatch). Kayıt UID: ' + uid.slice(0, 8) + '…, oturum UID: ' + user.uid.slice(0, 8) + '….');
   const token = await user.getIdToken();
+  reportSaveStatus('saving', 'Firebase\'e yazılıyor. UID: ' + uid.slice(0, 8) + '…');
   // Reset durumu gameSave içindeki atomik sentinel üzerinden kontrol edilir; gameResetAt ayrıca okunmaz.
   // RTDB transaction prevents an old client save from overwriting an admin reset.
   const app = await getFirebaseApp();
@@ -124,22 +140,28 @@ async function writeCloudSave() {
   const saveSnapshot = JSON.stringify(state);
   const saveTick = Number(state.lastTick) || Date.now();
   let resetDetected = false;
-  const result = await runTransaction(ref(getDatabase(app), `users/${uid}/gameSave`), current => {
+  let result;
+  try {
+    result = await runTransaction(ref(getDatabase(app), `users/${uid}/gameSave`), current => {
     if (current && current.schemaVersion === 0 && Number(current.resetAt) !== activeSaveResetAt) {
       resetDetected = true;
       return;
     }
     rememberMoney(JSON.parse(saveSnapshot).money);
     return JSON.parse(saveSnapshot);
-  }, { applyLocally: false });
+    }, { applyLocally: false });
+  } catch (error) {
+    throw new Error('Firebase yazma isteği başarısız [' + (error?.code || 'unknown') + ']: ' + (error?.message || error));
+  }
   if (resetDetected) {
     activeSaveUid = null;
     alert('Oyun kaydın yönetici tarafından sıfırlandı. Yeni kayıtla devam etmek için sayfa yenilenecek.');
     setTimeout(() => window.location.reload(), 500);
     return;
   }
-  if (!result.committed) throw new Error('Bulut kaydı başka bir işlemle çakıştı; tekrar kaydedilecek.');
+  if (!result.committed) throw new Error('Firebase transaction committed=false döndürdü; kayıt yazılmadı.');
   if (!remoteSaveTimer) unsavedChanges = false;
+  reportSaveStatus('saved', 'Firebase kaydı başarılı. UID: ' + uid.slice(0, 8) + '…');
   // Public profile/avatar is stored separately so leaderboard refreshes never download images.
   const db = getDatabase(app);
   if (Date.now() - lastPublicProfileSyncAt >= 60000) {
@@ -194,7 +216,7 @@ export function save() {
     remoteSaveTimer = null;
     remoteSaveQueue = remoteSaveQueue
       .then(() => writeCloudSave())
-      .catch(error => console.error("Hesap kaydı buluta gönderilemedi:", error));
+      .catch(error => reportSaveStatus('error', error?.message || String(error)));
   }, 800);
 }
 
@@ -208,7 +230,7 @@ export async function flushSave() {
   remoteSaveQueue = remoteSaveQueue
     .then(() => writeCloudSave())
     .catch(error => {
-      console.error("Sayfa kapanırken hesap kaydı buluta gönderilemedi:", error);
+      reportSaveStatus('error', error?.message || String(error));
       throw error;
     });
   await remoteSaveQueue;
@@ -321,12 +343,15 @@ export async function load(uid, timeSettings = {}) {
   }
 
   const token = await user.getIdToken(true);
+  console.info('[FloRod Firebase Save Diagnostic] Hesap doğrulandı:', { uid: uid.slice(0, 8) + '…', authUid: user.uid.slice(0, 8) + '…', emailVerified: user.emailVerified === true, databaseURL: firebaseConfig.databaseURL });
   activeSaveResetAt = 0;
   const response = await fetch(cloudSaveUrl(uid, token));
 
   if (!response.ok) {
     const detail = await response.text();
-    throw new Error(`Bulut kayıtları okunamadı (${response.status}): ${detail}`);
+    const error = new Error(`Bulut kayıtları okunamadı (${response.status}): ${detail}`);
+    reportSaveStatus('error', error.message);
+    throw error;
   }
 
   const cloudSave = await response.json();
@@ -359,6 +384,7 @@ export async function load(uid, timeSettings = {}) {
   // Buluttan yüklenen bakiye bu istemcinin bildiği değerdir; ilk dinleyici bildirimi
   // çevrimdışı ilerlemeyi (ör. maaş düşüşü) eski değerle ezmesin.
   rememberMoney(state.money);
+  reportSaveStatus('loaded', 'Firebase kaydı yüklendi. UID: ' + uid.slice(0, 8) + '…');
   if (cloudSave === null || (isValidSave(cloudSave) && cloudSave.schemaVersion !== 2)) {
     save();
   }
