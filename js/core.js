@@ -512,9 +512,10 @@ export async function load(uid, timeSettings = {}) {
   // Hesap değişiminde önce önceki hesabın devam eden yazımını bitir;
   // aksi halde eski istek yeni hesabın kayıt durumunu/UID'sini etkileyebilir.
   if (activeSaveUid && (unsavedChanges || remoteSaveTimer || saveInFlight)) {
-    try { await flushSave(); } catch { /* Hata zaten kayıt göstergesinde raporlandı. */ }
+    // Önceki hesabın kaydı tamamlanamıyorsa yeni hesabı yükleyip eski veriyi ezme.
+    await flushSave();
   } else if (saveInFlight) {
-    try { await saveInFlight; } catch { /* Hata zaten kayıt göstergesinde raporlandı. */ }
+    await saveInFlight;
   }
   // Bulut kaydı başarıyla okunup doğrulanana kadar otomatik bulut yazımını kapalı tut.
   // Böylece başka cihazdaki boş başlangıç durumu mevcut kaydın üzerine yazamaz.
