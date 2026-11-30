@@ -329,8 +329,8 @@ async function updateGameSaveMoneyAtomic(uid, delta, env) {
       { const error = new Error("Oyuncunun bakiyesi bu miktarı çıkarmak için yetersiz."); error.status = 400; throw error; }
     }
     const newMoney = currentMoney + delta;
-    if (!Number.isSafeInteger(newMoney) || newMoney < 0) {
-      throw new Error("Oyuncunun yeni para bakiyesi güvenli sayı sınırını aşıyor.");
+    if (!Number.isFinite(newMoney) || newMoney < 0) {
+      throw new Error("Oyuncunun yeni para bakiyesi geçerli sayı aralığının dışında.");
     }
 
     const etag = readResponse.headers.get("ETag");
@@ -609,14 +609,14 @@ async function handleAdminApi(request, env, pathname) {
       await Promise.all(Object.entries(messages).filter(([,msg])=>msg?.uid===uid).map(([id])=>dbRequest(`chat/${encodeURIComponent(id)}`,env,"DELETE")));
     } else if (body.action === "addMoney") {
       const amount = Number(body.amount);
-      if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1000000000000000) return json({ error: "Para miktarı geçersiz veya izin verilen sınırı aşıyor." }, 400);
+      if (!Number.isFinite(amount) || !Number.isInteger(amount) || amount <= 0) return json({ error: "Para miktarı geçersiz." }, 400);
       const updated = await updateGameSaveMoneyAtomic(uid, amount, env);
       const profileName = await dbRequest("users/" + encodeURIComponent(uid) + "/profile/name", env);
       await writePlayerMoney(uid, updated.money, profileName || updated.save.playerName, env);
       return json({ success: true, money: updated.money });
     } else if (body.action === "removeMoney") {
       const amount = Number(body.amount);
-      if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1000000000000000) return json({ error: "Para miktarı geçersiz veya izin verilen sınırı aşıyor." }, 400);
+      if (!Number.isFinite(amount) || !Number.isInteger(amount) || amount <= 0) return json({ error: "Para miktarı geçersiz." }, 400);
       const updated = await updateGameSaveMoneyAtomic(uid, -amount, env);
       const profileName = await dbRequest("users/" + encodeURIComponent(uid) + "/profile/name", env);
       await writePlayerMoney(uid, updated.money, profileName || updated.save.playerName, env);
