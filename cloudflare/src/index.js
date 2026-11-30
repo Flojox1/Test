@@ -303,6 +303,54 @@ async function dbRequest(path, env, method = "GET", value) {
   return body;
 }
 
+// Firebase ETag ile para güncellemesini atomik yap. Aynı anda oyuncu kaydı
+// veya başka bir yönetici para işlemi değiştirirse güncel kayıt yeniden okunur.
+async function updateGameSaveMoneyAtomic(uid, delta, env) {
+  const accessToken = await getGoogleAccessToken(env);
+  const url = new URL(DATABASE_URL + "/users/" + encodeURIComponent(uid) + "/gameSave.json");
+  url.searchParams.set("access_token", accessToken);
+
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const readResponse = await fetch(url.toString(), {
+      headers: { "X-Firebase-ETag": "true", "Cache-Control": "no-cache" }
+    });
+    const raw = await readResponse.text().catch(() => "");
+    let save = null;
+    try { save = raw ? JSON.parse(raw) : null; } catch { /* invalid save */ }
+    if (!readResponse.ok) {
+      throw new Error("Firebase oyun kaydı okunamadı (HTTP " + readResponse.status + "): " + raw.slice(0, 300));
+    }
+    if (!save || save.schemaVersion !== 2 || !Number.isFinite(Number(save.money))) {
+      throw new Error("Oyuncunun henüz geçerli oyun kaydı yok. Önce oyuna giriş yapıp kaydını oluşturmalı.");
+    }
+
+    const currentMoney = Number(save.money);
+    if (delta < 0 && -delta > currentMoney) {
+      throw new Error("Oyuncunun bakiyesi bu miktarı çıkarmak için yetersiz.");
+    }
+    const newMoney = currentMoney + delta;
+    if (!Number.isSafeInteger(newMoney) || newMoney < 0) {
+      throw new Error("Oyuncunun yeni para bakiyesi güvenli sayı sınırını aşıyor.");
+    }
+
+    const etag = readResponse.headers.get("ETag");
+    if (!etag) throw new Error("Firebase güvenli para güncellemesi için ETag döndürmedi.");
+    const updatedSave = { ...save, money: newMoney };
+    const writeResponse = await fetch(url.toString(), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "If-Match": etag },
+      body: JSON.stringify(updatedSave)
+    });
+    if (writeResponse.status === 412) continue;
+    const writeBody = await writeResponse.text().catch(() => "");
+    if (!writeResponse.ok) {
+      throw new Error("Firebase para güncellemesi başarısız (HTTP " + writeResponse.status + "): " + writeBody.slice(0, 300));
+    }
+    return { money: newMoney, save: updatedSave };
+  }
+  throw new Error("Oyun kaydı aynı anda çok sık değişti. Para işlemi uygulanamadı; tekrar dene.");
+}
+
 async function writePlayerMoney(uid, money, name, env) {
   const amount = Number(money);
   if (!uid || uid === ADMIN_UID || !Number.isFinite(amount)) return;
@@ -560,31 +608,19 @@ async function handleAdminApi(request, env, pathname) {
       const messages=await dbRequest("chat",env)||{};
       await Promise.all(Object.entries(messages).filter(([,msg])=>msg?.uid===uid).map(([id])=>dbRequest(`chat/${encodeURIComponent(id)}`,env,"DELETE")));
     } else if (body.action === "addMoney") {
-      const savePath = `users/${encodeURIComponent(uid)}/gameSave`;
-      const save = await dbRequest(savePath, env);
-      if (!save || save.schemaVersion !== 2 || !Number.isFinite(Number(save.money))) return json({ error: "Oyuncunun henüz geçerli bir oyun kaydı yok. Önce oyuna giriş yapıp kaydını oluşturmalı." }, 409);
       const amount = Number(body.amount);
       if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1000000000000000) return json({ error: "Para miktarı geçersiz veya izin verilen sınırı aşıyor." }, 400);
-      const newMoney = Math.max(0, Number(save.money) || 0) + amount;
-      if (!Number.isSafeInteger(Math.round(newMoney))) return json({ error: "Oyuncunun yeni para bakiyesi güvenli sayı sınırını aşıyor." }, 400);
-      // Update only the balance so an active player's other save fields are not replaced.
-      await dbRequest(savePath, env, "PATCH", { money: newMoney });
-      const profileName = await dbRequest(`users/${encodeURIComponent(uid)}/profile/name`, env);
-      await writePlayerMoney(uid, newMoney, profileName || save.playerName, env);
-      return json({ success: true, money: newMoney });
+      const updated = await updateGameSaveMoneyAtomic(uid, amount, env);
+      const profileName = await dbRequest("users/" + encodeURIComponent(uid) + "/profile/name", env);
+      await writePlayerMoney(uid, updated.money, profileName || updated.save.playerName, env);
+      return json({ success: true, money: updated.money });
     } else if (body.action === "removeMoney") {
-      const savePath = `users/${encodeURIComponent(uid)}/gameSave`;
-      const save = await dbRequest(savePath, env);
-      if (!save || save.schemaVersion !== 2 || !Number.isFinite(Number(save.money))) return json({ error: "Oyuncunun henüz geçerli bir oyun kaydı yok. Önce oyuna giriş yapıp kaydını oluşturmalı." }, 409);
       const amount = Number(body.amount);
-      const currentMoney = Number(save.money) || 0;
       if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1000000000000000) return json({ error: "Para miktarı geçersiz veya izin verilen sınırı aşıyor." }, 400);
-      if (amount > currentMoney) return json({ error: "Oyuncunun bakiyesi bu miktarı çıkarmak için yetersiz." }, 400);
-      const newMoney = currentMoney - amount;
-      await dbRequest(savePath, env, "PATCH", { money: newMoney });
-      const profileName = await dbRequest(`users/${encodeURIComponent(uid)}/profile/name`, env);
-      await writePlayerMoney(uid, newMoney, profileName || save.playerName, env);
-      return json({ success: true, money: newMoney });
+      const updated = await updateGameSaveMoneyAtomic(uid, -amount, env);
+      const profileName = await dbRequest("users/" + encodeURIComponent(uid) + "/profile/name", env);
+      await writePlayerMoney(uid, updated.money, profileName || updated.save.playerName, env);
+      return json({ success: true, money: updated.money });
     } else if (body.action === "reset") {
       // gameResetAt da güncellenir: çevrimiçi oyuncunun istemcisi eski kaydı geri yazmasın,
       // sıfırlamayı fark edip sayfayı yenilesin (toplu sıfırlamayla aynı mekanizma).
