@@ -160,6 +160,21 @@ async function writeCloudSave() {
     return;
   }
   if (!result.committed) throw new Error('Firebase transaction committed=false döndürdü; kayıt yazılmadı.');
+  // Sunucuya yazımın gerçekten ulaştığını aynı oturumla geri okuyarak doğrula.
+  const verifyResponse = await fetch(cloudSaveUrl(uid, token), { cache: 'no-store' });
+  if (!verifyResponse.ok) {
+    const verifyError = await verifyResponse.text();
+    throw new Error('Firebase yazdıktan sonra kayıt doğrulanamadı (HTTP ' + verifyResponse.status + '): ' + verifyError);
+  }
+  const verifiedSave = await verifyResponse.json();
+  const sortForCompare = value => {
+    if (Array.isArray(value)) return value.map(sortForCompare);
+    if (value && typeof value === 'object') return Object.keys(value).sort().reduce((out, key) => { out[key] = sortForCompare(value[key]); return out; }, {});
+    return value;
+  };
+  if (JSON.stringify(sortForCompare(verifiedSave)) !== JSON.stringify(sortForCompare(JSON.parse(saveSnapshot)))) {
+    throw new Error('Firebase yazma isteği döndü ancak geri okunan kayıt mevcut oyun verisiyle eşleşmiyor. UID: ' + uid.slice(0, 8) + '…');
+  }
   if (!remoteSaveTimer) unsavedChanges = false;
   reportSaveStatus('saved', 'Firebase kaydı başarılı. UID: ' + uid.slice(0, 8) + '…');
   // Public profile/avatar is stored separately so leaderboard refreshes never download images.
