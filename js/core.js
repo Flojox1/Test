@@ -217,7 +217,7 @@ export function save() {
     remoteSaveQueue = remoteSaveQueue
       .then(() => writeCloudSave())
       .catch(error => reportSaveStatus('error', error?.message || String(error)));
-  }, 800);
+  }, 100);
 }
 
 // Firebase tek kayıt kaynağıdır. Sayfa kapanırken son yazım Firebase'e gönderilir.
