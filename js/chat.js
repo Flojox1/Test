@@ -195,7 +195,7 @@ export async function initChat() {
         const targetUid=String(uid||'').trim();
         let profile={},game={};
         if(targetUid){
-          const snapshot=await get(ref(db,`publicLeaderboard/${targetUid}`));
+          const snapshot=await get(ref(db,`publicProfiles/${targetUid}`));
           const publicProfile=snapshot.val()||{};
           profile={name:publicProfile.name||fallbackName||'',avatarDataUrl:publicProfile.avatarDataUrl||''};
           game={money:publicProfile.money||0};
