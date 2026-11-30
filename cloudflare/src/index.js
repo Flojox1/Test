@@ -303,6 +303,87 @@ async function dbRequest(path, env, method = "GET", value) {
   return body;
 }
 
+async function writePlayerMoney(uid, money, name, env) {
+  const amount = Number(money);
+  if (!uid || uid === ADMIN_UID || !Number.isFinite(amount)) return;
+  const entry = {
+    uid,
+    name: String(name || "İsimsiz oyuncu").trim().slice(0, 20) || "İsimsiz oyuncu",
+    money: amount,
+    updatedAt: Date.now()
+  };
+  await dbRequest(`playerMoney/${encodeURIComponent(uid)}`, env, "PUT", entry);
+}
+
+async function seedPlayerMoneyIndex(env) {
+  const migrationPath = "maintenance/playerMoneyIndexV1";
+  if (await dbRequest(migrationPath, env) === true) return;
+
+  // One-time migration only: existing balances are copied once. Normal minute
+  // refreshes never read the large /users tree or download game saves.
+  const users = await dbRequest("users", env) || {};
+  const entries = Object.entries(users).filter(([uid, record]) =>
+    uid !== ADMIN_UID && record?.gameSave?.schemaVersion === 2 &&
+    Number.isFinite(Number(record.gameSave.money))
+  );
+  for (let offset = 0; offset < entries.length; offset += 20) {
+    await Promise.all(entries.slice(offset, offset + 20).map(([uid, record]) =>
+      writePlayerMoney(uid, record.gameSave.money,
+        record.profile?.name || record.gameSave.playerName || "İsimsiz oyuncu", env)
+    ));
+  }
+  await dbRequest(migrationPath, env, "PUT", true);
+}
+
+async function refreshPublicLeaderboard(env) {
+  await seedPlayerMoneyIndex(env);
+  const [balances, currentRows, bans] = await Promise.all([
+    dbRequest("playerMoney", env),
+    dbRequest("publicLeaderboard", env),
+    dbRequest("banned", env)
+  ]);
+  const index = balances && typeof balances === "object" ? balances : {};
+  const existing = currentRows && typeof currentRows === "object" ? currentRows : {};
+  const banned = bans && typeof bans === "object" ? bans : {};
+  const desiredIds = new Set();
+  const writes = [];
+  const deletes = [];
+
+  for (const [uid, balance] of Object.entries(index)) {
+    if (!balance || typeof balance !== "object" || uid === ADMIN_UID) continue;
+    if (!Number.isFinite(Number(balance.money))) continue;
+    if (restrictionActive(banned[uid])) {
+      if (existing[uid]) deletes.push(uid);
+      continue;
+    }
+    desiredIds.add(uid);
+    const name = String(balance.name || "İsimsiz oyuncu").trim().slice(0, 20) || "İsimsiz oyuncu";
+    const money = Number(balance.money);
+    const current = existing[uid];
+    if (!current || Number(current.money) !== money || String(current.name || "") !== name) {
+      writes.push([uid, {
+        uid, name, money,
+        updatedAt: Number(balance.updatedAt) || Date.now()
+      }]);
+    }
+  }
+
+  for (const uid of Object.keys(existing)) {
+    if (!desiredIds.has(uid) && !deletes.includes(uid)) deletes.push(uid);
+  }
+
+  for (let offset = 0; offset < writes.length; offset += 20) {
+    await Promise.all(writes.slice(offset, offset + 20).map(([uid, row]) =>
+      dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "PUT", row)
+    ));
+  }
+  for (let offset = 0; offset < deletes.length; offset += 20) {
+    await Promise.all(deletes.slice(offset, offset + 20).map(uid =>
+      dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE")
+    ));
+  }
+}
+
 
 async function handleGameApi(request, env, pathname) {
   const idToken = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
