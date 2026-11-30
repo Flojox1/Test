@@ -556,7 +556,7 @@ async function handleAdminApi(request, env, pathname) {
       const accessToken=await getGoogleAccessToken(env),sa=JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
       const response=await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${sa.project_id}/accounts:delete`,{method:"POST",headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json"},body:JSON.stringify({localId:uid})});
       if(!response.ok)throw new Error("Firebase hesabı silinemedi; veritabanı kaydı korunuyor.");
-      await Promise.all([dbRequest(`users/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`banned/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`muted/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`moderators/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`publicProfiles/${encodeURIComponent(uid)}`,env,"DELETE")]);
+      await Promise.all([dbRequest(`users/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`banned/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`muted/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`moderators/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`publicProfiles/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`playerMoney/${encodeURIComponent(uid)}`,env,"DELETE")]);
       const messages=await dbRequest("chat",env)||{};
       await Promise.all(Object.entries(messages).filter(([,msg])=>msg?.uid===uid).map(([id])=>dbRequest(`chat/${encodeURIComponent(id)}`,env,"DELETE")));
     } else if (body.action === "addMoney") {
