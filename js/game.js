@@ -667,7 +667,7 @@ export function buyNewContainer(plotId, districtId = null, districtName = null) 
   if (!confirm(`${locationText} için yeni konteyner açmak üzere ${fmtMoney(NEW_CONTAINER_COST)} ödenecek.`)) return;
   state.money -= NEW_CONTAINER_COST;
   const newId = Math.max(...state.containers.map(c => c.id), 0) + 1;
-  state.containers.push({ id: newId, level: 1, upgradeReadyAtTick: Number(state.tickCount || 0) + FIRST_UPGRADE_TICKS, plotId: prov.plate, ...(districtId != null ? { districtId: Number(districtId), districtName } : {}) });
+  state.containers.push({ id: newId, level: 1, plotId: prov.plate, ...(districtId != null ? { districtId: Number(districtId), districtName } : {}) });
   state.availableMasters.push(
     generateMaster('inoculate'), generateMaster('inoculate'),
     generateMaster('harvest'), generateMaster('harvest')
@@ -2068,4 +2068,4 @@ function getPhaseIcon(b) {
     case 'contaminated': return '❌';
     default: return '?';
   }
-    }
+                                                                                                           }
