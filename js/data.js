@@ -165,7 +165,8 @@ export const MASTER_TYPES = {
   harvest:   { name: 'Hasat Ustası',   icon: '🍄' }
 };
 export const STAR_SPEED  = { 1: 1.0, 2: 1.15, 3: 1.35, 4: 1.6, 5: 2.0 };
-export const STAR_SALARY = { 1: 2, 2: 5, 3: 10, 4: 20, 5: 35 };
+// Tek seferlik satın alma bedeli; 5 yıldızlı en pahalı usta 10.000 TL.
+export const STAR_PRICE = { 1: 2000, 2: 4000, 3: 6000, 4: 8000, 5: 10000 };
 
 export const RESTART_MODES = {
   stop:    { name: 'Durdur',                  desc: 'Parti bitince yeni parti başlatılmaz.' },
