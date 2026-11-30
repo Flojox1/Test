@@ -281,7 +281,7 @@ async function handleModeratorApi(request,env){
    await dbRequest("chat",env,"POST",{system:true,name:"⚖️ MODERASYON",text:actorName+", "+targetName+" adlı oyuncuyu susturdu. Sebep: "+reason+" · Süre: "+durationLabel,ts:Date.now(),moderation:{type:"mute",by:actor.uid,target:uid,reason,durationMs,until:record.until}});
   }
  }else if(action==="unmute"||action==="unban"){
-  await dbRequest(`${action==="unmute"?"muted":"banned"}/${encodeURIComponent(uid)}`,env,"DELETE");if(action==="unmute")await dbRequest(`users/${encodeURIComponent(uid)}/chatRestriction`,env,"DELETE");if(action==="unban")await dbRequest("users/"+encodeURIComponent(uid)+"/chatBan",env,"DELETE");
+  await dbRequest(`${action==="unmute"?"muted":"banned"}/${encodeURIComponent(uid)}`,env,"DELETE");if(action==="unmute"){await dbRequest(`users/${encodeURIComponent(uid)}/chatRestriction`,env,"DELETE");const [actorProfile,targetProfile]=await Promise.all([dbRequest(`users/${encodeURIComponent(actor.uid)}/profile`,env),dbRequest(`users/${encodeURIComponent(uid)}/profile`,env)]);const actorName=String(actorProfile?.name||"Bir moderatör").slice(0,40),targetName=String(targetProfile?.name||"Bir oyuncu").slice(0,40);await dbRequest("chat",env,"POST",{system:true,name:"⚖️ MODERASYON",text:actorName+", "+targetName+" adlı oyuncunun susturmasını kaldırdı. Oyuncu yeniden sohbette mesaj yazabilir.",ts:Date.now(),moderation:{type:"unmute",by:actor.uid,target:uid}});}if(action==="unban")await dbRequest("users/"+encodeURIComponent(uid)+"/chatBan",env,"DELETE");
  }else return json({error:"Bilinmeyen moderatör işlemi."},400);
  return json({success:true,actor:actor.uid,action});
 }
