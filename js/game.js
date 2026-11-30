@@ -1910,15 +1910,9 @@ export async function init(uid) {
     const app = await getFirebaseApp();
     const { getDatabase, ref, onValue } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
     const db = getDatabase(app);
-    onValue(ref(db, `users/${uid}/gameSave/money`), snap => {
-      if (!snap.exists()) return;
-      const remoteMoney = Number(snap.val());
-      // Yalnızca dışarıdan (yönetici) gelen değişiklikleri uygula; kendi yazımızın yankısını yok say.
-      if (Number.isFinite(remoteMoney) && remoteMoney !== state.money && !isOwnMoneyEcho(remoteMoney)) {
-        state.money = remoteMoney;
-        render();
-      }
-    }, error => console.warn('Canlı bakiye senkronizasyonu başarısız:', error));
+    // Bakiye burada ayrı bir canlı dinleyiciyle değiştirilmez.
+    // Aksi halde gecikmiş/eski Firebase yankısı yerel harcamayı geri alabilir.
+    // Para, diğer oyun verileriyle birlikte gameSave üzerinden senkronize edilir.
   } catch (error) { console.warn('Canlı bakiye bağlantısı kurulamadı:', error); }
   render();
   setupEvents();
