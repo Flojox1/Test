@@ -110,25 +110,6 @@ function cloudSaveUrl(uid, token) {
   return `${base}/users/${encodeURIComponent(uid)}/gameSave.json?auth=${encodeURIComponent(token)}`;
 }
 let unsavedChanges = false;
-const PENDING_SAVE_PREFIX = 'florod_pending_save_v1_';
-function pendingSaveKey(uid) { return PENDING_SAVE_PREFIX + uid; }
-function cachePendingSave(uid) {
-  try {
-    localStorage.setItem(pendingSaveKey(uid), JSON.stringify({
-      uid, resetAt: activeSaveResetAt, savedAt: Date.now(),
-      state: JSON.parse(JSON.stringify(state))
-    }));
-  } catch (error) {
-    console.warn('Yerel acil kayıt önbelleği yazılamadı:', error);
-  }
-}
-function clearPendingSave(uid, savedTick) {
-  try {
-    const key = pendingSaveKey(uid);
-    const pending = JSON.parse(localStorage.getItem(key) || 'null');
-    if (pending && Number(pending.state?.lastTick) <= Number(savedTick)) localStorage.removeItem(key);
-  } catch {}
-}
 async function writeCloudSave() {
   const uid = activeSaveUid;
   if (!uid) return;
@@ -158,7 +139,6 @@ async function writeCloudSave() {
     return;
   }
   if (!result.committed) throw new Error('Bulut kaydı başka bir işlemle çakıştı; tekrar kaydedilecek.');
-  clearPendingSave(uid, saveTick);
   if (!remoteSaveTimer) unsavedChanges = false;
   // Public profile/avatar is stored separately so leaderboard refreshes never download images.
   const db = getDatabase(app);
@@ -208,8 +188,6 @@ export function save() {
 
   state.lastTick = Date.now();
   unsavedChanges = true;
-  // Bu işlem senkrondur: tarayıcı hemen yenilense bile son durum cihazda kalır.
-  cachePendingSave(activeSaveUid);
   if (remoteSaveTimer) clearTimeout(remoteSaveTimer);
 
   remoteSaveTimer = setTimeout(() => {
@@ -220,9 +198,7 @@ export function save() {
   }, 800);
 }
 
-// Sayfa kapanışındaki asenkron ağ işlemi yarıda kalabilir. Bu nedenle son oyun
-// durumu save() çağrısında senkron olarak localStorage'a da yazılır. Yenileme
-// sonrasında yalnızca bulut kaydından daha yeni ve aynı hesap için olan kopya kurtarılır.
+// Firebase tek kayıt kaynağıdır. Sayfa kapanırken son yazım Firebase'e gönderilir.
 export async function flushSave() {
   if (!activeSaveUid) return;
   if (remoteSaveTimer) {
@@ -241,8 +217,7 @@ export async function flushSave() {
 if (typeof window !== 'undefined') {
   const flushOnLeave = () => {
     if (!activeSaveUid || (!unsavedChanges && !remoteSaveTimer)) return;
-    // Öncelik, save() sırasında alınmış senkron yerel kopyadır.
-    flushSave().catch(() => {});
+    flushSave().catch(error => console.error('Firebase kayıt gönderimi tamamlanamadı:', error));
   };
   window.addEventListener('pagehide', flushOnLeave);
   document.addEventListener('visibilitychange', () => {
@@ -356,27 +331,9 @@ export async function load(uid, timeSettings = {}) {
 
   const cloudSave = await response.json();
 
-  let recoveredPendingSave = false;
   if (isValidSave(cloudSave) && cloudSave.schemaVersion === 2) {
-    // Yalnızca güncel kayıt şemasına sahip bulut kaydı yüklenir.
+    // Oyun yalnızca Firebase'deki doğrulanmış güncel kayıttan yüklenir.
     applySave(cloudSave);
-    // Yenileme sırasında ağ isteği yarıda kaldıysa, buluttan daha yeni yerel
-    // snapshot kurtarılır. Reset sentinel (schemaVersion 0) bu dala giremez.
-    try {
-      const pending = JSON.parse(localStorage.getItem(pendingSaveKey(uid)) || 'null');
-      const pendingTick = Number(pending?.state?.lastTick) || 0;
-      const cloudTick = Number(cloudSave.lastTick) || 0;
-      if (pending?.uid === uid && Number(pending.resetAt) === activeSaveResetAt &&
-          isValidSave(pending.state) && pending.state.schemaVersion === 2 && pendingTick > cloudTick) {
-        applySave(pending.state);
-        recoveredPendingSave = true;
-        console.info('Yarım kalan kayıt yerel önbellekten kurtarıldı; buluta tekrar gönderilecek.');
-      } else if (pending && pending?.uid === uid && pendingTick <= cloudTick) {
-        localStorage.removeItem(pendingSaveKey(uid));
-      }
-    } catch (error) {
-      console.warn('Yerel kayıt kurtarma kopyası okunamadı:', error);
-    }
     activeSaveUid = uid;
   } else if (cloudSave && cloudSave.schemaVersion === 0 && Number.isFinite(Number(cloudSave.resetAt)) && Number(cloudSave.resetAt) >= activeSaveResetAt) {
     // A reset may land between reading gameResetAt and gameSave; trust the atomic reset marker.
@@ -393,17 +350,7 @@ export async function load(uid, timeSettings = {}) {
     Object.assign(state, makeFreshState());
     refreshMasterPool();
     refreshMarket();
-    // İlk bulut kaydı tamamlanmadan sayfa yenilenmişse yerel kopyayı da kurtar.
-    try {
-      const pending = JSON.parse(localStorage.getItem(pendingSaveKey(uid)) || 'null');
-      if (pending?.uid === uid && Number(pending.resetAt) === 0 &&
-          isValidSave(pending.state) && pending.state.schemaVersion === 2) {
-        applySave(pending.state);
-        recoveredPendingSave = true;
-      }
-    } catch (error) {
-      console.warn('İlk kayıt için yerel kurtarma kopyası okunamadı:', error);
-    }
+    // Firebase'de henüz kayıt yoksa yeni oyun durumu oluşturulur ve Firebase'e yazılır.
     activeSaveUid = uid;
   } else {
     throw new Error("Firebase'deki oyun kaydı okunamadı. Kayıt korunuyor ve buluta yazım kapalı.");
@@ -412,7 +359,9 @@ export async function load(uid, timeSettings = {}) {
   // Buluttan yüklenen bakiye bu istemcinin bildiği değerdir; ilk dinleyici bildirimi
   // çevrimdışı ilerlemeyi (ör. maaş düşüşü) eski değerle ezmesin.
   rememberMoney(state.money);
-  if (recoveredPendingSave) save();
+  if (cloudSave === null || (isValidSave(cloudSave) && cloudSave.schemaVersion !== 2)) {
+    save();
+  }
 
   // Çevrimdışı ilerleme oyuncu başına hesaplanır ve en fazla 30 dakika sayılır.
   // Moderatörün ortak hız/durdurma ayarı çevrimdışı süreye de uygulanır.
