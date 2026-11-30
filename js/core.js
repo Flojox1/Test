@@ -3,7 +3,7 @@ import {
   START_MONEY, BATCH_WEIGHT,
   MATERIALS, MUSHROOM_TYPES, BASE_RECIPE_COST, BATCH_YIELD_AVG,
   PHASES, METHODS, CONTAINER_LEVELS,
-  STAR_SPEED, STAR_SALARY, MASTER_TYPES,
+  STAR_SPEED, STAR_PRICE, MASTER_TYPES,
   MALE_NAMES, SURNAMES
 } from './data.js';
 import { START_PLOT, getProvince } from './plots.js';
@@ -215,6 +215,9 @@ function normalizeState() {
     }
   });
   if (!Array.isArray(state.availableMasters)) state.availableMasters = [];
+  // Eski kayıtlardaki adayları yeni tek seferlik satın alma fiyatına geçir.
+  state.availableMasters.forEach(m => { m.price = STAR_PRICE[m.stars] || STAR_PRICE[1]; delete m.salary; });
+  state.masters.forEach(m => { delete m.salary; });
   // Her konteyner için her uzmanlıkta yeterli kiralık aday bulunsun.
   const candidatesNeeded = Math.max(1, state.containers.length) * 2;
   for (const type of ['inoculate', 'harvest']) {
@@ -463,7 +466,7 @@ export function generateMaster(type) {
     name: pickRandom(MALE_NAMES),
     surname: pickRandom(SURNAMES),
     stars, type,
-    salary: STAR_SALARY[stars]
+    price: STAR_PRICE[stars]
   };
 }
 
