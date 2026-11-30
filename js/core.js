@@ -87,6 +87,7 @@ const MONEY_ECHO_TTL_MS = 10000;
 let lastLeaderboardSyncAt = 0;
 let lastLeaderboardSyncMoney = null;
 let lastPublicProfileSyncAt = 0;
+let lastPublicProfileName = null;
 function pruneRecentMoney() {
   const cutoff = Date.now() - MONEY_ECHO_TTL_MS;
   while (recentWrittenMoney.length && recentWrittenMoney[0].at < cutoff) recentWrittenMoney.shift();
@@ -140,9 +141,10 @@ async function writeCloudSave() {
     try {
       const profileSnap = await get(ref(db, `users/${uid}/profile`));
       const profile = profileSnap.val() || {};
+      lastPublicProfileName = String(profile.name || state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
       await set(ref(db, `publicProfiles/${uid}`), {
         uid,
-        name: String(profile.name || state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu',
+        name: lastPublicProfileName,
         avatarDataUrl: typeof profile.avatarDataUrl === 'string' ? profile.avatarDataUrl : '',
         updatedAt: Date.now()
       });
@@ -154,9 +156,7 @@ async function writeCloudSave() {
   // Throttle leaderboard writes: money must have changed AND 60 seconds must have elapsed.
   if (Number(state.money) !== lastLeaderboardSyncMoney && Date.now() - lastLeaderboardSyncAt >= 60000) {
     try {
-      const profileSnap = await get(ref(db, `publicProfiles/${uid}`));
-      const publicProfile = profileSnap.val() || {};
-      const publicName = String(publicProfile.name || state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
+      const publicName = lastPublicProfileName || String(state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
       await set(ref(db, `publicLeaderboard/${uid}`), {
         uid, name: publicName, money: Number(state.money) || 0, updatedAt: Date.now()
       });
