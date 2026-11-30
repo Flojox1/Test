@@ -352,6 +352,11 @@ async function handleGameApi(request, env, pathname) {
     return json({ count });
   }
   if (pathname === "/game/leaderboard-sync" && request.method === "POST") {
+    const banRecord = await dbRequest(`banned/${encodeURIComponent(user.uid)}`, env);
+    if (restrictionActive(banRecord)) {
+      await dbRequest(`publicLeaderboard/${encodeURIComponent(user.uid)}`, env, "DELETE");
+      return json({ error: "Banlı hesap liderlik tablosuna yazılamaz." }, 403);
+    }
     const [save, profile] = await Promise.all([
       dbRequest(`users/${encodeURIComponent(user.uid)}/gameSave`, env),
       dbRequest(`users/${encodeURIComponent(user.uid)}/profile`, env)
