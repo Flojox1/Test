@@ -108,6 +108,7 @@ function cloudSaveUrl(uid, token) {
   const base = firebaseConfig.databaseURL.replace(/\/$/, "");
   return `${base}/users/${encodeURIComponent(uid)}/gameSave.json?auth=${encodeURIComponent(token)}`;
 }
+let lastKnownToken = null, lastKnownTokenAt = 0, lastCommitAt = 0, unsavedChanges = false;
 async function writeCloudSave() {
   const uid = activeSaveUid;
   if (!uid) return;
@@ -115,6 +116,7 @@ async function writeCloudSave() {
   const user = auth.currentUser;
   if (!user || user.uid !== uid) return;
   const token = await user.getIdToken();
+  lastKnownToken = token; lastKnownTokenAt = Date.now();
   // Reset durumu gameSave içindeki atomik sentinel üzerinden kontrol edilir; gameResetAt ayrıca okunmaz.
   // RTDB transaction prevents an old client save from overwriting an admin reset.
   const app = await getFirebaseApp();
@@ -135,6 +137,8 @@ async function writeCloudSave() {
     return;
   }
   if (!result.committed) throw new Error('Bulut kaydı başka bir işlemle çakıştı; tekrar kaydedilecek.');
+  lastCommitAt = Date.now();
+  if (!remoteSaveTimer) unsavedChanges = false;
   // Public profile/avatar is stored separately so leaderboard refreshes never download images.
   const db = getDatabase(app);
   if (Date.now() - lastPublicProfileSyncAt >= 60000) {
@@ -172,6 +176,7 @@ export function save() {
   if (!activeSaveUid) return;
 
   state.lastTick = Date.now();
+  unsavedChanges = true;
   if (remoteSaveTimer) clearTimeout(remoteSaveTimer);
 
   remoteSaveTimer = setTimeout(() => {
@@ -180,6 +185,23 @@ export function save() {
       .then(() => writeCloudSave())
       .catch(error => console.error("Hesap kaydı buluta gönderilemedi:", error));
   }, 800);
+}
+
+// Sayfa kapanırken senkron başlatılabilen tek güvenilir yol: keepalive fetch.
+// Sıfırlama koruması: yalnızca yakın zamanda transaction ile doğrulanmış oturumda kullanılır.
+function beaconSave() {
+  try {
+    const fresh = Date.now() - lastKnownTokenAt < 50 * 60 * 1000 && Date.now() - lastCommitAt < 60000;
+    if (!activeSaveUid || !lastKnownToken || !fresh) return false;
+    state.lastTick = Date.now();
+    const body = JSON.stringify(state);
+    if (body.length > 60000) return false; // keepalive sınırı ~64KB
+    if (remoteSaveTimer) { clearTimeout(remoteSaveTimer); remoteSaveTimer = null; }
+    rememberMoney(state.money);
+    fetch(cloudSaveUrl(activeSaveUid, lastKnownToken), { method: 'PUT', body, keepalive: true, headers: { 'Content-Type': 'application/json' } }).catch(() => {});
+    unsavedChanges = false;
+    return true;
+  } catch (e) { return false; }
 }
 
 // Sayfa yenilenirken debounce zamanlayıcısı normalde tamamlanamadan iptal olur.
@@ -202,9 +224,16 @@ export async function flushSave() {
 // pagehide mobil tarayıcılarda beforeunload'dan daha güvenilirdir.
 // visibilitychange ise yenileme/kapatma başlamadan önce ek fırsat sağlar.
 if (typeof window !== 'undefined') {
-  window.addEventListener('pagehide', () => { flushSave().catch(() => {}); });
+  // Asenkron transaction sayfa kapanırken bitmeyebilir. Bu yüzden bekleyen değişiklik varsa
+  // önce eşzamanlı başlatılan keepalive isteğiyle kaydı gönder; olmazsa eski yola düş.
+  const flushOnLeave = () => {
+    if (!activeSaveUid) return;
+    if (!unsavedChanges && !remoteSaveTimer) return;
+    if (!beaconSave()) flushSave().catch(() => {});
+  };
+  window.addEventListener('pagehide', flushOnLeave);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushSave().catch(() => {});
+    if (document.visibilityState === 'hidden') flushOnLeave();
   });
 }
 
