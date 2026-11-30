@@ -765,7 +765,7 @@ async function loadLeaderboardData() {
       .map((p,index)=>({...p,rank:index+1}));
     // shallow=true returns only player keys, not their money/profile/avatar payloads.
     const token=await auth.currentUser.getIdToken();
-    const countResponse=await fetch(firebaseConfig.databaseURL.replace(/\\/$/,'')+'/publicLeaderboard.json?shallow=true&auth='+encodeURIComponent(token));
+    const countResponse=await fetch(app.options.databaseURL.replace(/\\/$/,'')+'/publicLeaderboard.json?shallow=true&auth='+encodeURIComponent(token));
     if(!countResponse.ok)throw new Error('Oyuncu sayısı alınamadı ('+countResponse.status+').');
     const countRows=await countResponse.json();
     const totalPlayers=countRows&&typeof countRows==='object'?Object.keys(countRows).length:0;
@@ -2042,7 +2042,10 @@ function installTutorialInputGuard(){
  const allowed=e=>{
    if(!state.tutorial?.active)return true;
    if(e.target.closest('#firstGrowTutorial'))return true;
-   if(tutorialTarget&&(e.target===tutorialTarget||tutorialTarget.contains(e.target)))return true;
+   // Fail open while a rerender temporarily removes the current spotlight target.
+   // This prevents an invisible/missing target from trapping the player.
+   if(!tutorialTarget)return true;
+   if(e.target===tutorialTarget||tutorialTarget.contains(e.target))return true;
    return false;
  };
  ['pointerdown','click','keydown','touchstart'].forEach(type=>document.addEventListener(type,e=>{
