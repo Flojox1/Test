@@ -147,8 +147,8 @@ async function writeCloudSave() {
       resetDetected = true;
       return;
     }
-    rememberMoney(state.money);
-    return JSON.parse(JSON.stringify(state));
+    rememberMoney(JSON.parse(saveSnapshot).money);
+    return JSON.parse(saveSnapshot);
   }, { applyLocally: false });
   if (resetDetected) {
     activeSaveUid = null;
@@ -157,7 +157,6 @@ async function writeCloudSave() {
     return;
   }
   if (!result.committed) throw new Error('Bulut kaydı başka bir işlemle çakıştı; tekrar kaydedilecek.');
-  const committedAt = Date.now();
   clearPendingSave(uid, saveTick);
   if (!remoteSaveTimer) unsavedChanges = false;
   // Public profile/avatar is stored separately so leaderboard refreshes never download images.
