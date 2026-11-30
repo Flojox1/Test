@@ -5,7 +5,7 @@ function parseAdminMoney(input){
  const value=Number(match[1]),suffix=match[2]||'';
  const multiplier=suffix==='b'?1000:suffix==='m'?1000000:suffix==='mr'?1000000000:1;
  const result=value*multiplier;
- return Number.isSafeInteger(Math.round(result))?Math.round(result):NaN;
+ return Number.isFinite(result) && result > 0 ? Math.round(result) : NaN;
 }
 import { getFirebaseApp, getFirebaseAuth } from './firebase.js';
 const WORKER='https://email.akar4dogukan.workers.dev';
