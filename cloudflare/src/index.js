@@ -547,11 +547,22 @@ export default {
       const migrationPath = 'maintenance/publicLeaderboardAvatarCleanupV1';
       if (await dbRequest(migrationPath, env) !== true) {
         const leaderboard = await dbRequest('publicLeaderboard', env) || {};
-        const entries = Object.entries(leaderboard).filter(([, row]) => row && Object.prototype.hasOwnProperty.call(row, 'avatarDataUrl'));
+        const entries = Object.entries(leaderboard).filter(([, row]) => row && typeof row === 'object');
         for (let offset = 0; offset < entries.length; offset += 20) {
-          await Promise.all(entries.slice(offset, offset + 20).map(([uid]) =>
-            dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, 'PATCH', { avatarDataUrl: null })
-          ));
+          await Promise.all(entries.slice(offset, offset + 20).map(async ([uid, row]) => {
+            const [userRecord, banRecord] = await Promise.all([
+              dbRequest(`users/${encodeURIComponent(uid)}`, env),
+              dbRequest(`banned/${encodeURIComponent(uid)}`, env)
+            ]);
+            if (!userRecord || restrictionActive(banRecord)) {
+              await Promise.all([
+                dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, 'DELETE'),
+                dbRequest(`publicProfiles/${encodeURIComponent(uid)}`, env, 'DELETE')
+              ]);
+            } else if (Object.prototype.hasOwnProperty.call(row, 'avatarDataUrl')) {
+              await dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, 'PATCH', { avatarDataUrl: null });
+            }
+          }));
         }
         await dbRequest(migrationPath, env, 'PUT', true);
       }
