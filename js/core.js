@@ -179,30 +179,13 @@ function cloudSaveUrl(uid, token) {
   return `${base}/users/${encodeURIComponent(uid)}/gameSave.json?auth=${encodeURIComponent(token)}`;
 }
 
-// Kayıt teşhisi: yalnızca en güncel revizyon tamamlandığında "kaydedildi" göster.
+// Kayıt durumu debug kutusu oluşturmadan dahili olay olarak yayınlanır.
 function reportSaveStatus(status, detail = '') {
-  const diagnostic = { status, detail: String(detail || ''), uid: activeSaveUid ? activeSaveUid.slice(0, 8) : null, at: new Date().toISOString() };
   if (typeof window !== 'undefined') {
-    window.florodSaveDiagnostics = diagnostic;
-    window.dispatchEvent(new CustomEvent('florod-save-status', { detail: diagnostic }));
-    let box = document.getElementById('florodSaveDiagnostic');
-    if (!box) {
-      box = document.createElement('div');
-      box.id = 'florodSaveDiagnostic';
-      box.style.cssText = 'position:fixed;z-index:99999;left:10px;right:10px;bottom:10px;padding:12px 14px;border-radius:9px;font:13px/1.45 Arial,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 3px 18px #0008;display:none';
-      document.body.appendChild(box);
-    }
-    if (status === 'saved' || status === 'loaded') box.style.display = 'none';
-    else {
-      box.style.display = 'block';
-      box.style.background = status === 'error' ? '#5b211d' : '#243b25';
-      box.style.color = '#fff';
-      box.textContent = (status === 'error' ? 'Firebase kayıt hatası' : 'Firebase kayıt durumu') +
-        '\n' + detail + (diagnostic.uid ? '\nHesap UID: ' + diagnostic.uid + '…' : '');
-    }
+    window.dispatchEvent(new CustomEvent('florod-save-status', {
+      detail: { status, detail: String(detail || ''), at: Date.now() }
+    }));
   }
-  if (status === 'error') console.error('[FloRod Firebase Save Diagnostic]', diagnostic);
-  else console.info('[FloRod Firebase Save Diagnostic]', diagnostic);
 }
 
 async function syncSaveSideEffects(uid, token, app, savedSnapshot) {
@@ -581,7 +564,6 @@ export async function load(uid, timeSettings = {}) {
   }
 
   const token = await user.getIdToken(true);
-  console.info('[FloRod Firebase Save Diagnostic] Hesap doğrulandı:', { uid: uid.slice(0, 8) + '…', authUid: user.uid.slice(0, 8) + '…', emailVerified: user.emailVerified === true, databaseURL: firebaseConfig.databaseURL });
   activeSaveResetAt = 0;
   const response = await fetch(cloudSaveUrl(uid, token));
 
