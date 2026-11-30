@@ -742,7 +742,7 @@ function escapeLeaderboardText(value) {
 }
 export async function renderLeaderboard() {
   if (leaderboardRefreshTimer) clearInterval(leaderboardRefreshTimer);
-  leaderboardRefreshTimer = setInterval(() => { if (activeTab === 'leaderboard') loadLeaderboardData(); }, 300000);
+  leaderboardRefreshTimer = setInterval(() => { if (activeTab === 'leaderboard') loadLeaderboardData(); }, 15000);
   tabContent.innerHTML = `<div class="section-head"><h2>🏆 Liderlik Tablosu</h2><button class="btn btn-ghost" data-action="refreshLeaderboard" type="button">Yenile</button></div>
     <div class="leaderboard-summary" id="leaderboardSummary">Servet sıralaması yükleniyor...</div>
     <div class="leaderboard-list" id="leaderboardList"><div class="hint">Liderlik tablosu yükleniyor...</div></div>`;
