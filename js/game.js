@@ -33,6 +33,7 @@ let viewingContainerId = null;
 const expandedPlots = new Set();   // Üretim'de açık olan arsalar (plaka)
 let selectedPlate = null;          // Arsalar sekmesinde seçili il
 let leaderboardRefreshTimer = null;
+let leaderboardLoading = false;
 let isModerator = false;
 let globalTimePollTimer = null;
 let globalTimeUnsubscribe = null;
@@ -750,7 +751,8 @@ export async function renderLeaderboard() {
 }
 async function loadLeaderboardData() {
   const list=document.getElementById('leaderboardList'),summary=document.getElementById('leaderboardSummary');
-  if(!list||activeTab!=='leaderboard')return;
+  if(!list||activeTab!=='leaderboard'||leaderboardLoading)return;
+  leaderboardLoading=true;
   list.innerHTML='<div class="hint">Sıralama güncelleniyor...</div>';
   try {
     const auth=await getFirebaseAuth();if(!auth.currentUser)throw new Error('Oturum bulunamadı.');
@@ -785,6 +787,8 @@ async function loadLeaderboardData() {
     list.innerHTML='<div class="hint leaderboard-error">'+escapeLeaderboardText(error.message||'Liderlik tablosu yüklenemedi.')+'</div>';
     if(summary)summary.textContent='Sıralama şu anda alınamıyor.';
     console.warn('Liderlik tablosu yüklenemedi:',error);
+  } finally {
+    leaderboardLoading=false;
   }
 }
 async function startOnlinePresence(uid) {
@@ -1922,7 +1926,7 @@ export async function init(uid) {
   startInterval();
   setInterval(() => renderLive(), 250);
   setInterval(() => updateFirstGrowTutorial(), 700);
-  setInterval(() => save(), 5000);
+  setInterval(() => save(), 15000);
   if (globalTimePollTimer) clearInterval(globalTimePollTimer);
   if (globalTimeUnsubscribe) globalTimeUnsubscribe();
   globalTimePollTimer = null;
