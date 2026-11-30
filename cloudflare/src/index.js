@@ -429,7 +429,10 @@ async function handleAdminApi(request, env, pathname) {
     const ids = Object.entries(users).filter(([, record]) => record && record.gameSave != null).map(([uid]) => uid);
     const resetAt = Date.now();
     for (let offset = 0; offset < ids.length; offset += 20) {
-      await Promise.all(ids.slice(offset, offset + 20).map(uid => dbRequest(`users/${encodeURIComponent(uid)}`, env, "PATCH", { gameSave: { schemaVersion: 0, resetAt }, gameResetAt: resetAt })));
+      await Promise.all(ids.slice(offset, offset + 20).flatMap(uid => [
+        dbRequest(`users/${encodeURIComponent(uid)}`, env, "PATCH", { gameSave: { schemaVersion: 0, resetAt }, gameResetAt: resetAt }),
+        dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE")
+      ]));
     }
     return json({ success: true, resetCount: ids.length, resetAt });
   }
@@ -467,7 +470,7 @@ async function handleAdminApi(request, env, pathname) {
       const accessToken=await getGoogleAccessToken(env),sa=JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
       const response=await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${sa.project_id}/accounts:delete`,{method:"POST",headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json"},body:JSON.stringify({localId:uid})});
       if(!response.ok)throw new Error("Firebase hesabı silinemedi; veritabanı kaydı korunuyor.");
-      await Promise.all([dbRequest(`users/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`banned/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`muted/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`moderators/${encodeURIComponent(uid)}`,env,"DELETE")]);
+      await Promise.all([dbRequest(`users/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`banned/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`muted/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`moderators/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`,env,"DELETE"),dbRequest(`publicProfiles/${encodeURIComponent(uid)}`,env,"DELETE")]);
       const messages=await dbRequest("chat",env)||{};
       await Promise.all(Object.entries(messages).filter(([,msg])=>msg?.uid===uid).map(([id])=>dbRequest(`chat/${encodeURIComponent(id)}`,env,"DELETE")));
     } else if (body.action === "addMoney") {
@@ -496,11 +499,15 @@ async function handleAdminApi(request, env, pathname) {
       // gameResetAt da güncellenir: çevrimiçi oyuncunun istemcisi eski kaydı geri yazmasın,
       // sıfırlamayı fark edip sayfayı yenilesin (toplu sıfırlamayla aynı mekanizma).
       const resetAt = Date.now();
-      await dbRequest(`users/${encodeURIComponent(uid)}`, env, "PATCH", { gameSave: { schemaVersion: 0, resetAt }, gameResetAt: resetAt });
+      await Promise.all([
+        dbRequest(`users/${encodeURIComponent(uid)}`, env, "PATCH", { gameSave: { schemaVersion: 0, resetAt }, gameResetAt: resetAt }),
+        dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE")
+      ]);
     } else if (body.action === "ban" || body.action === "unban") {
       const banned = body.action === "ban";
       await dbRequest(`banned/${encodeURIComponent(uid)}`, env, banned ? "PUT" : "DELETE", banned ? true : undefined);
       await dbRequest("users/"+encodeURIComponent(uid)+"/chatBan", env, banned ? "PUT" : "DELETE", banned ? true : undefined);
+      if (banned) await dbRequest(`publicLeaderboard/${encodeURIComponent(uid)}`, env, "DELETE");
       const accessToken = await getGoogleAccessToken(env);
       const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
       const response = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${sa.project_id}/accounts:update`, {
@@ -531,6 +538,10 @@ async function handleAdminApi(request, env, pathname) {
 }
 
 export default {
+  async scheduled(event, env, ctx) {
+    // Clear the public chat every 8 hours, matching the existing moderation policy.
+    ctx.waitUntil(dbRequest('chat', env, 'DELETE'));
+  },
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "*";
     if (request.method === "OPTIONS") return new Response(null, {
