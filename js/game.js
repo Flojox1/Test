@@ -767,7 +767,7 @@ async function loadLeaderboardData() {
       .map((p,index)=>({...p,rank:index+1}));
     // shallow=true returns only player keys, not their money/profile/avatar payloads.
     const token=await auth.currentUser.getIdToken();
-    const countResponse=await fetch(app.options.databaseURL.replace(/\\/$/,'')+'/publicLeaderboard.json?shallow=true&auth='+encodeURIComponent(token));
+    const countResponse=await fetch(app.options.databaseURL.replace(/\/$/,'')+'/publicLeaderboard.json?shallow=true&auth='+encodeURIComponent(token));
     if(!countResponse.ok)throw new Error('Oyuncu sayısı alınamadı ('+countResponse.status+').');
     const countRows=await countResponse.json();
     const totalPlayers=countRows&&typeof countRows==='object'?Object.keys(countRows).length:0;
