@@ -57,11 +57,83 @@ export const state = makeFreshState();
 let activeSaveUid = null;
 let activeSaveResetAt = 0;
 let remoteSaveTimer = null;
-let remoteSaveQueue = Promise.resolve();
+let retrySaveTimer = null;
+let saveInFlight = null;
+let saveRevision = 0;
+let persistedRevision = 0;
+let unsavedChanges = false;
+let lastConfirmedSave = null;
+let retryDelay = 1500;
+
+function cloneSave(value) {
+  return value == null ? value : JSON.parse(JSON.stringify(value));
+}
+function stableSaveValue(value) {
+  if (Array.isArray(value)) return value.map(stableSaveValue);
+  if (value && typeof value === "object") {
+    return Object.keys(value).sort().reduce((out, key) => {
+      if (value[key] !== undefined) out[key] = stableSaveValue(value[key]);
+      return out;
+    }, {});
+  }
+  return value;
+}
+function sameSaveValue(a, b) {
+  return JSON.stringify(stableSaveValue(a)) === JSON.stringify(stableSaveValue(b));
+}
+function isPlainSaveObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// Üç yönlü birleştirme: aynı hesabın başka sekme/cihazındaki değişiklikleri,
+// bu cihazdaki değişmemiş alanları ezmeden korur. Para değişiklikleri delta olarak birleşir.
+function mergeConcurrentSave(base, local, remote, path = "") {
+  if (sameSaveValue(local, base)) return cloneSave(remote);
+  if (sameSaveValue(remote, base)) return cloneSave(local);
+
+  if (path === "money" && Number.isFinite(Number(base)) &&
+      Number.isFinite(Number(local)) && Number.isFinite(Number(remote))) {
+    return Number(remote) + (Number(local) - Number(base));
+  }
+  if (path === "lastTick" && Number.isFinite(Number(local)) && Number.isFinite(Number(remote))) {
+    return Math.max(Number(local), Number(remote));
+  }
+
+  if (isPlainSaveObject(local) && isPlainSaveObject(remote) &&
+      (base == null || isPlainSaveObject(base))) {
+    const out = {};
+    const keys = new Set([
+      ...Object.keys(base || {}),
+      ...Object.keys(local),
+      ...Object.keys(remote)
+    ]);
+    for (const key of keys) {
+      const baseHas = Object.prototype.hasOwnProperty.call(base || {}, key);
+      const localHas = Object.prototype.hasOwnProperty.call(local, key);
+      const remoteHas = Object.prototype.hasOwnProperty.call(remote, key);
+      const nextPath = path ? path + "." + key : key;
+      if (!localHas && !remoteHas) continue;
+      if (!localHas) {
+        if (!baseHas || sameSaveValue(remote[key], base[key])) continue;
+        out[key] = cloneSave(remote[key]);
+        continue;
+      }
+      if (!remoteHas) {
+        if (!baseHas || sameSaveValue(local[key], base[key])) continue;
+        out[key] = cloneSave(local[key]);
+        continue;
+      }
+      out[key] = mergeConcurrentSave(baseHas ? base[key] : undefined, local[key], remote[key], nextPath);
+    }
+    return out;
+  }
+
+  // Dizi gibi eşzamanlı yapısal değişikliklerde son yerel snapshot korunur.
+  // Değişmemiş diziler yukarıdaki karşılaştırmalar sayesinde uzak sürümden alınır.
+  return cloneSave(local);
+}
 
 function isValidSave(parsed) {
-  // Eski Firebase kayıtlarında batches alanı hiç bulunmayabilir.
-  // Para alanı sayısalsa kayıt geçerlidir; eksik alanlar normalize edilir.
   return parsed && typeof parsed === "object" &&
     !Array.isArray(parsed) && typeof parsed.money === "number";
 }
@@ -69,8 +141,6 @@ function isValidSave(parsed) {
 function applySave(parsed) {
   Object.keys(state).forEach(k => delete state[k]);
   Object.assign(state, parsed);
-
-  // Firebase RTDB dizileri bazen sayısal anahtarlı nesne olarak döndürebilir.
   if (!Array.isArray(state.batches)) {
     state.batches = state.batches && typeof state.batches === "object"
       ? Object.keys(state.batches).sort((a, b) => Number(a) - Number(b)).map(k => state.batches[k])
@@ -79,9 +149,8 @@ function applySave(parsed) {
   normalizeState();
 }
 
-// Bu istemcinin buluta yazdığı son bakiyeler. Canlı bakiye dinleyicisi kendi yazımızın
-// yankısını "yönetici değişikliği" sanıp yerel bakiyenin üzerine yazmasın diye tutulur
-// (aksi halde kayıttan hemen sonra yapılan harcama/maaş geri alınabiliyordu).
+// Bu istemcinin buluta yazdığı son bakiyeler; canlı bakiye dinleyicisi kendi yazımızın
+// yankısını "yönetici değişikliği" sanıp yerel bakiyenin üzerine yazmasın diye tutulur.
 const recentWrittenMoney = [];
 const MONEY_ECHO_TTL_MS = 10000;
 let lastLeaderboardSyncAt = 0;
@@ -107,84 +176,44 @@ export function isOwnMoneyEcho(value) {
 
 function cloudSaveUrl(uid, token) {
   const base = firebaseConfig.databaseURL.replace(/\/$/, "");
-  return `${base}/users/${encodeURIComponent(uid)}/gameSave.json?auth=${encodeURIComponent(token)}`;
+  return \`${base}/users/\${encodeURIComponent(uid)}/gameSave.json?auth=\${encodeURIComponent(token)}\`;
 }
-let unsavedChanges = false;
 
-// Kayıt teşhisi: hata ve başarı durumunu oyun ekranında göster, konsola ayrıntı yaz.
+// Kayıt teşhisi: yalnızca en güncel revizyon tamamlandığında "kaydedildi" göster.
 function reportSaveStatus(status, detail = '') {
   const diagnostic = { status, detail: String(detail || ''), uid: activeSaveUid ? activeSaveUid.slice(0, 8) : null, at: new Date().toISOString() };
   if (typeof window !== 'undefined') {
     window.florodSaveDiagnostics = diagnostic;
     window.dispatchEvent(new CustomEvent('florod-save-status', { detail: diagnostic }));
     let box = document.getElementById('florodSaveDiagnostic');
-    if (!box) { box = document.createElement('div'); box.id = 'florodSaveDiagnostic'; box.style.cssText = 'position:fixed;z-index:99999;left:10px;right:10px;bottom:10px;padding:12px 14px;border-radius:9px;font:13px/1.45 Arial,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 3px 18px #0008;display:none'; document.body.appendChild(box); }
-    if (status === 'saved' || status === 'loaded') { box.style.display = 'none'; }
-    else { box.style.display = 'block'; box.style.background = status === 'error' ? '#5b211d' : '#243b25'; box.style.color = '#fff'; box.textContent = (status === 'error' ? 'Firebase kayıt hatası' : 'Firebase kayıt durumu') + '\n' + detail + (diagnostic.uid ? '\nHesap UID: ' + diagnostic.uid + '…' : ''); }
-  }
-  if (status === 'error') console.error('[FloRod Firebase Save Diagnostic]', diagnostic); else console.info('[FloRod Firebase Save Diagnostic]', diagnostic);
-}
-async function writeCloudSave() {
-  const uid = activeSaveUid;
-  if (!uid) return;
-  const auth = await getFirebaseAuth();
-  const user = auth.currentUser;
-  if (!user) throw new Error('Firebase oturumu bulunamadı (auth/current-user-null).');
-  if (user.uid !== uid) throw new Error('Hesap UID uyuşmazlığı (auth/uid-mismatch). Kayıt UID: ' + uid.slice(0, 8) + '…, oturum UID: ' + user.uid.slice(0, 8) + '….');
-  const token = await user.getIdToken();
-  reportSaveStatus('saving', 'Firebase\'e yazılıyor. UID: ' + uid.slice(0, 8) + '…');
-  // Reset durumu gameSave içindeki atomik sentinel üzerinden kontrol edilir; gameResetAt ayrıca okunmaz.
-  // RTDB transaction prevents an old client save from overwriting an admin reset.
-  const app = await getFirebaseApp();
-  const { getDatabase, ref, runTransaction, get, set } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
-  const saveSnapshot = JSON.stringify(state);
-  const saveTick = Number(state.lastTick) || Date.now();
-  let resetDetected = false;
-  let result;
-  try {
-    result = await runTransaction(ref(getDatabase(app), `users/${uid}/gameSave`), current => {
-    if (current && current.schemaVersion === 0 && Number(current.resetAt) !== activeSaveResetAt) {
-      resetDetected = true;
-      return;
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'florodSaveDiagnostic';
+      box.style.cssText = 'position:fixed;z-index:99999;left:10px;right:10px;bottom:10px;padding:12px 14px;border-radius:9px;font:13px/1.45 Arial,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 3px 18px #0008;display:none';
+      document.body.appendChild(box);
     }
-    rememberMoney(JSON.parse(saveSnapshot).money);
-    return JSON.parse(saveSnapshot);
-    }, { applyLocally: false });
-  } catch (error) {
-    throw new Error('Firebase yazma isteği başarısız [' + (error?.code || 'unknown') + ']: ' + (error?.message || error));
+    if (status === 'saved' || status === 'loaded') box.style.display = 'none';
+    else {
+      box.style.display = 'block';
+      box.style.background = status === 'error' ? '#5b211d' : '#243b25';
+      box.style.color = '#fff';
+      box.textContent = (status === 'error' ? 'Firebase kayıt hatası' : 'Firebase kayıt durumu') +
+        '\n' + detail + (diagnostic.uid ? '\nHesap UID: ' + diagnostic.uid + '…' : '');
+    }
   }
-  if (resetDetected) {
-    activeSaveUid = null;
-    alert('Oyun kaydın yönetici tarafından sıfırlandı. Yeni kayıtla devam etmek için sayfa yenilenecek.');
-    setTimeout(() => window.location.reload(), 500);
-    return;
-  }
-  if (!result.committed) throw new Error('Firebase transaction committed=false döndürdü; kayıt yazılmadı.');
-  // Sunucuya yazımın gerçekten ulaştığını aynı oturumla geri okuyarak doğrula.
-  const verifyResponse = await fetch(cloudSaveUrl(uid, token), { cache: 'no-store' });
-  if (!verifyResponse.ok) {
-    const verifyError = await verifyResponse.text();
-    throw new Error('Firebase yazdıktan sonra kayıt doğrulanamadı (HTTP ' + verifyResponse.status + '): ' + verifyError);
-  }
-  const verifiedSave = await verifyResponse.json();
-  const sortForCompare = value => {
-    if (Array.isArray(value)) return value.map(sortForCompare);
-    if (value && typeof value === 'object') return Object.keys(value).sort().reduce((out, key) => { out[key] = sortForCompare(value[key]); return out; }, {});
-    return value;
-  };
-  if (JSON.stringify(sortForCompare(verifiedSave)) !== JSON.stringify(sortForCompare(JSON.parse(saveSnapshot)))) {
-    throw new Error('Firebase yazma isteği döndü ancak geri okunan kayıt mevcut oyun verisiyle eşleşmiyor. UID: ' + uid.slice(0, 8) + '…');
-  }
-  if (!remoteSaveTimer) unsavedChanges = false;
-  reportSaveStatus('saved', 'Firebase kaydı başarılı. UID: ' + uid.slice(0, 8) + '…');
-  // Public profile/avatar is stored separately so leaderboard refreshes never download images.
+  if (status === 'error') console.error('[FloRod Firebase Save Diagnostic]', diagnostic);
+  else console.info('[FloRod Firebase Save Diagnostic]', diagnostic);
+}
+
+async function syncSaveSideEffects(uid, token, app, savedSnapshot) {
+  const { getDatabase, ref, get, set } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
   const db = getDatabase(app);
   if (Date.now() - lastPublicProfileSyncAt >= 60000) {
     try {
-      const profileSnap = await get(ref(db, `users/${uid}/profile`));
+      const profileSnap = await get(ref(db, \`users/\${uid}/profile\`));
       const profile = profileSnap.val() || {};
-      lastPublicProfileName = String(profile.name || state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
-      await set(ref(db, `publicProfiles/${uid}`), {
+      lastPublicProfileName = String(profile.name || savedSnapshot.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
+      await set(ref(db, \`publicProfiles/\${uid}\`), {
         uid,
         name: lastPublicProfileName,
         avatarDataUrl: typeof profile.avatarDataUrl === 'string' ? profile.avatarDataUrl : '',
@@ -195,65 +224,194 @@ async function writeCloudSave() {
       console.warn('Firebase herkese açık profil özeti güncellenemedi:', error);
     }
   }
-  // Liderlik verisi doğrudan publicLeaderboard'a yazılmaz. Worker, doğrulanmış
-  // oyun kaydından hafif playerMoney indeksini günceller; zamanlanmış görev de
-  // bu indeksi dakikada bir publicLeaderboard'a yansıtır.
-  const currentMoney = Number(state.money) || 0;
-  const publicName = lastPublicProfileName || String(state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
+
+  const currentMoney = Number(savedSnapshot.money) || 0;
+  const publicName = lastPublicProfileName || String(savedSnapshot.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
   if ((currentMoney !== lastLeaderboardSyncMoney || publicName !== lastLeaderboardSyncName) &&
       Date.now() - lastLeaderboardSyncAt >= 60000) {
     try {
       const syncResponse = await fetch('https://email.akar4dogukan.workers.dev/game/leaderboard-sync', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        headers: { Authorization: \`Bearer \${token}\`, 'Content-Type': 'application/json' }
       });
       const syncResult = await syncResponse.json().catch(() => ({}));
-      if (!syncResponse.ok) throw new Error(syncResult.error || `HTTP ${syncResponse.status}`);
+      if (!syncResponse.ok) throw new Error(syncResult.error || \`HTTP \${syncResponse.status}\`);
       lastLeaderboardSyncAt = Date.now();
       lastLeaderboardSyncMoney = currentMoney;
       lastLeaderboardSyncName = publicName;
     } catch (error) {
-      // Liderlik senkronu başarısız olsa bile ana oyun kaydı başarılı kalır;
-      // sonraki kayıt döngüsü senkronu tekrar dener.
       console.warn('Liderlik para indeksi güncellenemedi:', error);
     }
   }
 }
-export function save() {
-  // Oyun kayıtları yalnızca Firebase hesabında tutulur.
-  if (!activeSaveUid) return;
 
-  state.lastTick = Date.now();
-  unsavedChanges = true;
-  if (remoteSaveTimer) clearTimeout(remoteSaveTimer);
+async function writeCloudSave(saveSnapshot) {
+  const uid = activeSaveUid;
+  if (!uid) return null;
+  const auth = await getFirebaseAuth();
+  const user = auth.currentUser;
+  if (!user) throw new Error('Firebase oturumu bulunamadı (auth/current-user-null).');
+  if (user.uid !== uid) {
+    throw new Error('Hesap UID uyuşmazlığı (auth/uid-mismatch). Kayıt UID: ' +
+      uid.slice(0, 8) + '…, oturum UID: ' + user.uid.slice(0, 8) + '….');
+  }
+  const token = await user.getIdToken();
+  const app = await getFirebaseApp();
+  const { getDatabase, ref, runTransaction } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
+  let resetDetected = false;
+  let result;
+  try {
+    result = await runTransaction(ref(getDatabase(app), \`users/\${uid}/gameSave\`), current => {
+      if (current && current.schemaVersion === 0 && Number(current.resetAt) !== activeSaveResetAt) {
+        resetDetected = true;
+        return;
+      }
+      return mergeConcurrentSave(lastConfirmedSave, saveSnapshot, current);
+    }, { applyLocally: false });
+  } catch (error) {
+    throw new Error('Firebase yazma isteği başarısız [' + (error?.code || 'unknown') + ']: ' + (error?.message || error));
+  }
 
-  remoteSaveTimer = setTimeout(() => {
-    remoteSaveTimer = null;
-    remoteSaveQueue = remoteSaveQueue
-      .then(() => writeCloudSave())
-      .catch(error => reportSaveStatus('error', error?.message || String(error)));
-  }, 100);
+  if (resetDetected) {
+    activeSaveUid = null;
+    lastConfirmedSave = null;
+    alert('Oyun kaydın yönetici tarafından sıfırlandı. Yeni kayıtla devam etmek için sayfa yenilenecek.');
+    setTimeout(() => window.location.reload(), 500);
+    return null;
+  }
+  if (!result.committed) throw new Error('Firebase transaction committed=false döndürdü; kayıt yazılmadı.');
+
+  const committedSave = result.snapshot?.val();
+  if (!isValidSave(committedSave) || committedSave.schemaVersion !== 2) {
+    throw new Error('Firebase transaction tamamlandı ancak sunucudan geçerli oyun kaydı alınamadı.');
+  }
+
+  // Sunucuya yazılan transaction sonucunu aynı oturumla tekrar okuyup doğrula.
+  const verifyResponse = await fetch(cloudSaveUrl(uid, token), { cache: 'no-store' });
+  if (!verifyResponse.ok) {
+    const verifyError = await verifyResponse.text();
+    throw new Error('Firebase yazdıktan sonra kayıt doğrulanamadı (HTTP ' + verifyResponse.status + '): ' + verifyError);
+  }
+  const verifiedSave = await verifyResponse.json();
+  if (!sameSaveValue(verifiedSave, committedSave)) {
+    throw new Error('Firebase transaction sonucu ile sunucudan geri okunan kayıt eşleşmiyor. UID: ' + uid.slice(0, 8) + '…');
+  }
+
+  lastConfirmedSave = cloneSave(verifiedSave);
+  const persistedMoney = Number(verifiedSave.money);
+  const snapshotMoney = Number(saveSnapshot.money);
+  const liveMoney = Number(state.money);
+  if (Number.isFinite(persistedMoney) && Number.isFinite(snapshotMoney) && Number.isFinite(liveMoney)) {
+    // Yazma sürerken oluşan yerel para hareketlerini de koru.
+    state.money = persistedMoney + (liveMoney - snapshotMoney);
+  }
+  rememberMoney(persistedMoney);
+  return { uid, token, app, savedSnapshot: cloneSave(verifiedSave) };
 }
 
-// Firebase tek kayıt kaynağıdır. Sayfa kapanırken son yazım Firebase'e gönderilir.
+function clearSaveTimers() {
+  if (remoteSaveTimer) clearTimeout(remoteSaveTimer);
+  if (retrySaveTimer) clearTimeout(retrySaveTimer);
+  remoteSaveTimer = null;
+  retrySaveTimer = null;
+}
+function scheduleSave(delay = 150) {
+  if (!activeSaveUid) return;
+  if (remoteSaveTimer) clearTimeout(remoteSaveTimer);
+  remoteSaveTimer = setTimeout(() => {
+    remoteSaveTimer = null;
+    startSaveDrain();
+  }, delay);
+}
+function scheduleSaveRetry() {
+  if (!activeSaveUid || retrySaveTimer) return;
+  const delay = retryDelay;
+  retryDelay = Math.min(30000, Math.round(retryDelay * 1.8));
+  retrySaveTimer = setTimeout(() => {
+    retrySaveTimer = null;
+    startSaveDrain();
+  }, delay);
+}
+
+function startSaveDrain() {
+  if (!activeSaveUid) return Promise.resolve();
+  if (saveInFlight) return saveInFlight;
+
+  const task = (async () => {
+    while (activeSaveUid && persistedRevision < saveRevision) {
+      const revisionBeingWritten = saveRevision;
+      const snapshot = cloneSave(state);
+      reportSaveStatus('saving',
+        'Firebase\'e yazılıyor. Değişiklik paketi: ' + revisionBeingWritten +
+        (revisionBeingWritten < saveRevision ? ' (yeni değişiklikler bekliyor)' : '') +
+        '. UID: ' + activeSaveUid.slice(0, 8) + '…');
+      const sideEffects = await writeCloudSave(snapshot);
+      if (!sideEffects) return;
+      persistedRevision = revisionBeingWritten;
+      unsavedChanges = persistedRevision < saveRevision;
+      retryDelay = 1500;
+      if (unsavedChanges) {
+        reportSaveStatus('saving', 'Son değişiklikler de Firebase\'e aktarılıyor…');
+      } else {
+        reportSaveStatus('saved', 'Güncel oyun kaydı Firebase\'e yazıldı ve sunucudan doğrulandı. UID: ' + activeSaveUid.slice(0, 8) + '…');
+      }
+      // Profil ve liderlik işlemleri ana kayıt kuyruğunu yavaşlatmasın.
+      syncSaveSideEffects(sideEffects.uid, sideEffects.token, sideEffects.app, sideEffects.savedSnapshot)
+        .catch(error => console.warn('Kayıt sonrası yardımcı senkronizasyon başarısız:', error));
+    }
+  })();
+
+  saveInFlight = task;
+  task.then(() => {
+    if (saveInFlight === task) saveInFlight = null;
+    if (activeSaveUid && persistedRevision < saveRevision && !remoteSaveTimer && !retrySaveTimer) scheduleSave(0);
+  }, error => {
+    if (saveInFlight === task) saveInFlight = null;
+    unsavedChanges = true;
+    reportSaveStatus('error', error?.message || String(error));
+    scheduleSaveRetry();
+  });
+  return task;
+}
+
+export function save() {
+  if (!activeSaveUid) return;
+  state.lastTick = Date.now();
+  saveRevision++;
+  unsavedChanges = true;
+  if (retrySaveTimer) {
+    clearTimeout(retrySaveTimer);
+    retrySaveTimer = null;
+    retryDelay = 1500;
+  }
+  scheduleSave(150);
+}
+
+// Sayfa kapanırken/arka plana geçerken bekleyen tüm revizyonları sırayla tamamlamayı dene.
 export async function flushSave() {
   if (!activeSaveUid) return;
   if (remoteSaveTimer) {
     clearTimeout(remoteSaveTimer);
     remoteSaveTimer = null;
   }
-  remoteSaveQueue = remoteSaveQueue
-    .then(() => writeCloudSave())
-    .catch(error => {
-      reportSaveStatus('error', error?.message || String(error));
-      throw error;
-    });
-  await remoteSaveQueue;
+  if (retrySaveTimer) {
+    clearTimeout(retrySaveTimer);
+    retrySaveTimer = null;
+  }
+  if (!unsavedChanges || persistedRevision >= saveRevision) {
+    state.lastTick = Date.now();
+    saveRevision++;
+    unsavedChanges = true;
+  }
+  while (activeSaveUid && (persistedRevision < saveRevision || saveInFlight)) {
+    const pending = saveInFlight || startSaveDrain();
+    await pending;
+  }
 }
 
 if (typeof window !== 'undefined') {
   const flushOnLeave = () => {
-    if (!activeSaveUid || (!unsavedChanges && !remoteSaveTimer)) return;
+    if (!activeSaveUid || (!unsavedChanges && !remoteSaveTimer && !saveInFlight)) return;
     flushSave().catch(error => console.error('Firebase kayıt gönderimi tamamlanamadı:', error));
   };
   window.addEventListener('pagehide', flushOnLeave);
@@ -350,6 +508,12 @@ export async function load(uid, timeSettings = {}) {
   // Bulut kaydı başarıyla okunup doğrulanana kadar otomatik bulut yazımını kapalı tut.
   // Böylece başka cihazdaki boş başlangıç durumu mevcut kaydın üzerine yazamaz.
   activeSaveUid = null;
+  clearSaveTimers();
+  saveInFlight = null;
+  saveRevision = 0;
+  persistedRevision = 0;
+  unsavedChanges = false;
+  lastConfirmedSave = null;
 
   const auth = await getFirebaseAuth();
   const user = auth.currentUser;
@@ -374,6 +538,7 @@ export async function load(uid, timeSettings = {}) {
   if (isValidSave(cloudSave) && cloudSave.schemaVersion === 2) {
     // Oyun yalnızca Firebase'deki doğrulanmış güncel kayıttan yüklenir.
     applySave(cloudSave);
+    lastConfirmedSave = cloneSave(cloudSave);
     activeSaveUid = uid;
   } else if (cloudSave && cloudSave.schemaVersion === 0 && Number.isFinite(Number(cloudSave.resetAt)) && Number(cloudSave.resetAt) >= activeSaveResetAt) {
     // A reset may land between reading gameResetAt and gameSave; trust the atomic reset marker.
@@ -382,6 +547,7 @@ export async function load(uid, timeSettings = {}) {
     Object.assign(state, makeFreshState());
     refreshMasterPool();
     refreshMarket();
+    lastConfirmedSave = null;
     activeSaveUid = uid;
   } else if (cloudSave === null || isValidSave(cloudSave)) {
     // Yayına çıkış öncesi eski kayıt şemaları temiz başlangıca yükseltilir.
@@ -390,6 +556,7 @@ export async function load(uid, timeSettings = {}) {
     Object.assign(state, makeFreshState());
     refreshMasterPool();
     refreshMarket();
+    lastConfirmedSave = null;
     // Firebase'de henüz kayıt yoksa yeni oyun durumu oluşturulur ve Firebase'e yazılır.
     activeSaveUid = uid;
   } else {
