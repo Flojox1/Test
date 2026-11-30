@@ -121,11 +121,11 @@ function cachePendingSave(uid) {
     console.warn('Yerel acil kayıt önbelleği yazılamadı:', error);
   }
 }
-function clearPendingSave(uid, savedAt) {
+function clearPendingSave(uid, savedTick) {
   try {
     const key = pendingSaveKey(uid);
     const pending = JSON.parse(localStorage.getItem(key) || 'null');
-    if (pending && Number(pending.savedAt) <= Number(savedAt)) localStorage.removeItem(key);
+    if (pending && Number(pending.state?.lastTick) <= Number(savedTick)) localStorage.removeItem(key);
   } catch {}
 }
 async function writeCloudSave() {
@@ -344,6 +344,7 @@ export async function load(uid, timeSettings = {}) {
 
   const cloudSave = await response.json();
 
+  let recoveredPendingSave = false;
   if (isValidSave(cloudSave) && cloudSave.schemaVersion === 2) {
     // Yalnızca güncel kayıt şemasına sahip bulut kaydı yüklenir.
     applySave(cloudSave);
@@ -356,6 +357,7 @@ export async function load(uid, timeSettings = {}) {
       if (pending?.uid === uid && Number(pending.resetAt) === activeSaveResetAt &&
           isValidSave(pending.state) && pending.state.schemaVersion === 2 && pendingTick > cloudTick) {
         applySave(pending.state);
+        recoveredPendingSave = true;
         console.info('Yarım kalan kayıt yerel önbellekten kurtarıldı; buluta tekrar gönderilecek.');
       } else if (pending && pending?.uid === uid && pendingTick <= cloudTick) {
         localStorage.removeItem(pendingSaveKey(uid));
@@ -387,6 +389,7 @@ export async function load(uid, timeSettings = {}) {
   // Buluttan yüklenen bakiye bu istemcinin bildiği değerdir; ilk dinleyici bildirimi
   // çevrimdışı ilerlemeyi (ör. maaş düşüşü) eski değerle ezmesin.
   rememberMoney(state.money);
+  if (recoveredPendingSave) save();
 
   // Çevrimdışı ilerleme oyuncu başına hesaplanır ve en fazla 30 dakika sayılır.
   // Moderatörün ortak hız/durdurma ayarı çevrimdışı süreye de uygulanır.
