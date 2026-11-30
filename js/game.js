@@ -755,16 +755,24 @@ async function loadLeaderboardData() {
   try {
     const auth=await getFirebaseAuth();if(!auth.currentUser)throw new Error('Oturum bulunamadı.');
     const app=await getFirebaseApp();
-    const { getDatabase, ref, get } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
-    const snapshot=await get(ref(getDatabase(app),'publicLeaderboard'));
+    const { getDatabase, ref, get, query, orderByChild, limitToLast } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
+    const db=getDatabase(app);
+    // Fetch only the 100 richest rows; avatar images live in publicProfiles, never here.
+    const snapshot=await get(query(ref(db,'publicLeaderboard'),orderByChild('money'),limitToLast(100)));
     const rows=snapshot.val()||{};
     const players=Object.values(rows).filter(p=>p&&p.uid&&Number.isFinite(Number(p.money)))
       .sort((a,b)=>Number(b.money)-Number(a.money)||String(a.name||'').localeCompare(String(b.name||''),'tr'))
-      .slice(0,100).map((p,index)=>({...p,rank:index+1}));
+      .map((p,index)=>({...p,rank:index+1}));
+    // shallow=true returns only player keys, not their money/profile/avatar payloads.
+    const token=await auth.currentUser.getIdToken();
+    const countResponse=await fetch(firebaseConfig.databaseURL.replace(/\\/$/,'')+'/publicLeaderboard.json?shallow=true&auth='+encodeURIComponent(token));
+    if(!countResponse.ok)throw new Error('Oyuncu sayısı alınamadı ('+countResponse.status+').');
+    const countRows=await countResponse.json();
+    const totalPlayers=countRows&&typeof countRows==='object'?Object.keys(countRows).length:0;
     if(activeTab!=='leaderboard')return;
     const myRank=players.find(p=>p.uid===auth.currentUser.uid)?.rank||null;
-    const totalPlayers=players.length;
-    if(summary)summary.textContent='Toplam '+Number(totalPlayers||0).toLocaleString('tr-TR')+' oyuncu'+(myRank?' · Senin sıran: #'+myRank:'');
+    const myRankLabel=myRank?'#'+myRank:(totalPlayers>100?'100+':'—');
+    if(summary)summary.textContent='Toplam '+Number(totalPlayers||0).toLocaleString('tr-TR')+' oyuncu · Senin sıran: '+myRankLabel;
     if(!players.length){list.innerHTML='<div class="hint">Henüz sıralamaya girecek oyuncu bulunmuyor.</div>';return;}
     list.innerHTML=players.map(player=>{
       const mine=player.uid===auth.currentUser.uid,rank=Number(player.rank)||0,medal=rank===1?'🥇':rank===2?'🥈':rank===3?'🥉':'#'+rank;
