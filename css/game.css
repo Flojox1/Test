@@ -853,3 +853,5 @@ body.empire-mode .chat-panel,body.empire-mode .chat-toggle { display:none!import
 .online-count{font-size:.62rem;color:#9ed27a;white-space:nowrap}
 .online-count.off{color:var(--muted)}
 @media(max-width:420px){.leaderboard-row{grid-template-columns:34px minmax(0,1fr) auto;gap:3px 7px;padding:10px 8px}.leaderboard-money{font-size:.7rem}.online-count{font-size:.55rem}}
+
+.profile-trigger.has-photo{overflow:hidden;padding:0;background:rgba(10,14,9,.9)}.profile-trigger-image{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}
