@@ -195,10 +195,14 @@ export async function initChat() {
         const targetUid=String(uid||'').trim();
         let profile={},game={};
         if(targetUid){
-          const snapshot=await get(ref(db,`publicProfiles/${targetUid}`));
-          const publicProfile=snapshot.val()||{};
+          const [profileSnapshot, leaderboardSnapshot]=await Promise.all([
+            get(ref(db,`publicProfiles/${targetUid}`)),
+            get(ref(db,`publicLeaderboard/${targetUid}`))
+          ]);
+          const publicProfile=profileSnapshot.val()||{};
+          const leaderboardEntry=leaderboardSnapshot.val()||{};
           profile={name:publicProfile.name||fallbackName||'',avatarDataUrl:publicProfile.avatarDataUrl||''};
-          game={money:publicProfile.money||0};
+          game={money:leaderboardEntry.money||0};
         }
         loading.remove();
         const avatar=document.createElement('img');avatar.className='chat-player-avatar';avatar.alt='Profil fotoğrafı';avatar.src=profile.avatarDataUrl||'';if(!profile.avatarDataUrl)avatar.style.display='none';
