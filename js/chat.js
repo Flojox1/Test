@@ -107,7 +107,7 @@ export async function initChat() {
       if(chatAvatarCache.has(uid)){applyChatAvatar(element,chatAvatarCache.get(uid));return;}
       let request=chatAvatarRequests.get(uid);
       if(!request){
-        request=get(ref(db, `users/${uid}/profile/avatarDataUrl`))
+        request=get(ref(db, `publicProfiles/${uid}/avatarDataUrl`))
           .then(snap=>{const value=typeof snap.val()==='string'?snap.val():'';chatAvatarCache.set(uid,value);return value;})
           .catch(error=>{console.warn('Sohbet profil fotoğrafı alınamadı:',error);chatAvatarCache.set(uid,'');return '';})
           .finally(()=>chatAvatarRequests.delete(uid));
