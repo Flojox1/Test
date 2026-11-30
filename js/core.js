@@ -108,7 +108,26 @@ function cloudSaveUrl(uid, token) {
   const base = firebaseConfig.databaseURL.replace(/\/$/, "");
   return `${base}/users/${encodeURIComponent(uid)}/gameSave.json?auth=${encodeURIComponent(token)}`;
 }
-let lastKnownToken = null, lastKnownTokenAt = 0, lastCommitAt = 0, unsavedChanges = false;
+let unsavedChanges = false;
+const PENDING_SAVE_PREFIX = 'florod_pending_save_v1_';
+function pendingSaveKey(uid) { return PENDING_SAVE_PREFIX + uid; }
+function cachePendingSave(uid) {
+  try {
+    localStorage.setItem(pendingSaveKey(uid), JSON.stringify({
+      uid, resetAt: activeSaveResetAt, savedAt: Date.now(),
+      state: JSON.parse(JSON.stringify(state))
+    }));
+  } catch (error) {
+    console.warn('Yerel acil kayıt önbelleği yazılamadı:', error);
+  }
+}
+function clearPendingSave(uid, savedAt) {
+  try {
+    const key = pendingSaveKey(uid);
+    const pending = JSON.parse(localStorage.getItem(key) || 'null');
+    if (pending && Number(pending.savedAt) <= Number(savedAt)) localStorage.removeItem(key);
+  } catch {}
+}
 async function writeCloudSave() {
   const uid = activeSaveUid;
   if (!uid) return;
@@ -116,7 +135,6 @@ async function writeCloudSave() {
   const user = auth.currentUser;
   if (!user || user.uid !== uid) return;
   const token = await user.getIdToken();
-  lastKnownToken = token; lastKnownTokenAt = Date.now();
   // Reset durumu gameSave içindeki atomik sentinel üzerinden kontrol edilir; gameResetAt ayrıca okunmaz.
   // RTDB transaction prevents an old client save from overwriting an admin reset.
   const app = await getFirebaseApp();
@@ -137,7 +155,8 @@ async function writeCloudSave() {
     return;
   }
   if (!result.committed) throw new Error('Bulut kaydı başka bir işlemle çakıştı; tekrar kaydedilecek.');
-  lastCommitAt = Date.now();
+  const committedAt = Date.now();
+  clearPendingSave(uid, Number(state.lastTick) || committedAt);
   if (!remoteSaveTimer) unsavedChanges = false;
   // Public profile/avatar is stored separately so leaderboard refreshes never download images.
   const db = getDatabase(app);
@@ -177,6 +196,8 @@ export function save() {
 
   state.lastTick = Date.now();
   unsavedChanges = true;
+  // Bu işlem senkrondur: tarayıcı hemen yenilense bile son durum cihazda kalır.
+  cachePendingSave(activeSaveUid);
   if (remoteSaveTimer) clearTimeout(remoteSaveTimer);
 
   remoteSaveTimer = setTimeout(() => {
@@ -187,25 +208,9 @@ export function save() {
   }, 800);
 }
 
-// Sayfa kapanırken senkron başlatılabilen tek güvenilir yol: keepalive fetch.
-// Sıfırlama koruması: yalnızca yakın zamanda transaction ile doğrulanmış oturumda kullanılır.
-function beaconSave() {
-  try {
-    const fresh = Date.now() - lastKnownTokenAt < 50 * 60 * 1000 && Date.now() - lastCommitAt < 60000;
-    if (!activeSaveUid || !lastKnownToken || !fresh) return false;
-    state.lastTick = Date.now();
-    const body = JSON.stringify(state);
-    if (body.length > 60000) return false; // keepalive sınırı ~64KB
-    if (remoteSaveTimer) { clearTimeout(remoteSaveTimer); remoteSaveTimer = null; }
-    rememberMoney(state.money);
-    fetch(cloudSaveUrl(activeSaveUid, lastKnownToken), { method: 'PUT', body, keepalive: true, headers: { 'Content-Type': 'application/json' } }).catch(() => {});
-    unsavedChanges = false;
-    return true;
-  } catch (e) { return false; }
-}
-
-// Sayfa yenilenirken debounce zamanlayıcısı normalde tamamlanamadan iptal olur.
-// Gizlenme/kapanma anında bekleyen kaydı hemen kuyruğa alıp yazımın bitmesini bekle.
+// Sayfa kapanışındaki asenkron ağ işlemi yarıda kalabilir. Bu nedenle son oyun
+// durumu save() çağrısında senkron olarak localStorage'a da yazılır. Yenileme
+// sonrasında yalnızca bulut kaydından daha yeni ve aynı hesap için olan kopya kurtarılır.
 export async function flushSave() {
   if (!activeSaveUid) return;
   if (remoteSaveTimer) {
@@ -221,15 +226,11 @@ export async function flushSave() {
   await remoteSaveQueue;
 }
 
-// pagehide mobil tarayıcılarda beforeunload'dan daha güvenilirdir.
-// visibilitychange ise yenileme/kapatma başlamadan önce ek fırsat sağlar.
 if (typeof window !== 'undefined') {
-  // Asenkron transaction sayfa kapanırken bitmeyebilir. Bu yüzden bekleyen değişiklik varsa
-  // önce eşzamanlı başlatılan keepalive isteğiyle kaydı gönder; olmazsa eski yola düş.
   const flushOnLeave = () => {
-    if (!activeSaveUid) return;
-    if (!unsavedChanges && !remoteSaveTimer) return;
-    if (!beaconSave()) flushSave().catch(() => {});
+    if (!activeSaveUid || (!unsavedChanges && !remoteSaveTimer)) return;
+    // Öncelik, save() sırasında alınmış senkron yerel kopyadır.
+    flushSave().catch(() => {});
   };
   window.addEventListener('pagehide', flushOnLeave);
   document.addEventListener('visibilitychange', () => {
@@ -346,6 +347,22 @@ export async function load(uid, timeSettings = {}) {
   if (isValidSave(cloudSave) && cloudSave.schemaVersion === 2) {
     // Yalnızca güncel kayıt şemasına sahip bulut kaydı yüklenir.
     applySave(cloudSave);
+    // Yenileme sırasında ağ isteği yarıda kaldıysa, buluttan daha yeni yerel
+    // snapshot kurtarılır. Reset sentinel (schemaVersion 0) bu dala giremez.
+    try {
+      const pending = JSON.parse(localStorage.getItem(pendingSaveKey(uid)) || 'null');
+      const pendingTick = Number(pending?.state?.lastTick) || 0;
+      const cloudTick = Number(cloudSave.lastTick) || 0;
+      if (pending?.uid === uid && Number(pending.resetAt) === activeSaveResetAt &&
+          isValidSave(pending.state) && pending.state.schemaVersion === 2 && pendingTick > cloudTick) {
+        applySave(pending.state);
+        console.info('Yarım kalan kayıt yerel önbellekten kurtarıldı; buluta tekrar gönderilecek.');
+      } else if (pending && pending?.uid === uid && pendingTick <= cloudTick) {
+        localStorage.removeItem(pendingSaveKey(uid));
+      }
+    } catch (error) {
+      console.warn('Yerel kayıt kurtarma kopyası okunamadı:', error);
+    }
     activeSaveUid = uid;
   } else if (cloudSave && cloudSave.schemaVersion === 0 && Number.isFinite(Number(cloudSave.resetAt)) && Number(cloudSave.resetAt) >= activeSaveResetAt) {
     // A reset may land between reading gameResetAt and gameSave; trust the atomic reset marker.
