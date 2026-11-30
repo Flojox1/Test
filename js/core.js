@@ -86,6 +86,7 @@ const recentWrittenMoney = [];
 const MONEY_ECHO_TTL_MS = 10000;
 let lastLeaderboardSyncAt = 0;
 let lastLeaderboardSyncMoney = null;
+let lastPublicProfileSyncAt = 0;
 function pruneRecentMoney() {
   const cutoff = Date.now() - MONEY_ECHO_TTL_MS;
   while (recentWrittenMoney.length && recentWrittenMoney[0].at < cutoff) recentWrittenMoney.shift();
@@ -133,16 +134,31 @@ async function writeCloudSave() {
     return;
   }
   if (!result.committed) throw new Error('Bulut kaydı başka bir işlemle çakıştı; tekrar kaydedilecek.');
-  // Keep a minimal public leaderboard projection in Firebase, not the private gameSave node.
-  if (lastLeaderboardSyncMoney !== Number(state.money) || Date.now() - lastLeaderboardSyncAt >= 60000) {
+  // Public profile/avatar is stored separately so leaderboard refreshes never download images.
+  const db = getDatabase(app);
+  if (Date.now() - lastPublicProfileSyncAt >= 60000) {
     try {
-      const db = getDatabase(app);
       const profileSnap = await get(ref(db, `users/${uid}/profile`));
       const profile = profileSnap.val() || {};
-      const publicName = String(profile.name || state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
+      await set(ref(db, `publicProfiles/${uid}`), {
+        uid,
+        name: String(profile.name || state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu',
+        avatarDataUrl: typeof profile.avatarDataUrl === 'string' ? profile.avatarDataUrl : '',
+        updatedAt: Date.now()
+      });
+      lastPublicProfileSyncAt = Date.now();
+    } catch (error) {
+      console.warn('Firebase herkese açık profil özeti güncellenemedi:', error);
+    }
+  }
+  // Throttle leaderboard writes: money must have changed AND 60 seconds must have elapsed.
+  if (Number(state.money) !== lastLeaderboardSyncMoney && Date.now() - lastLeaderboardSyncAt >= 60000) {
+    try {
+      const profileSnap = await get(ref(db, `publicProfiles/${uid}`));
+      const publicProfile = profileSnap.val() || {};
+      const publicName = String(publicProfile.name || state.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
       await set(ref(db, `publicLeaderboard/${uid}`), {
-        uid, name: publicName, avatarDataUrl: typeof profile.avatarDataUrl === 'string' ? profile.avatarDataUrl : '',
-        money: Number(state.money) || 0, updatedAt: Date.now()
+        uid, name: publicName, money: Number(state.money) || 0, updatedAt: Date.now()
       });
       lastLeaderboardSyncAt = Date.now();
       lastLeaderboardSyncMoney = Number(state.money);
