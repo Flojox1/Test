@@ -310,7 +310,7 @@ async function updateGameSaveMoneyAtomic(uid, delta, env) {
   const url = new URL(DATABASE_URL + "/users/" + encodeURIComponent(uid) + "/gameSave.json");
   url.searchParams.set("access_token", accessToken);
 
-  for (let attempt = 0; attempt < 8; attempt++) {
+  for (let attempt = 0; attempt < 30; attempt++) {
     const readResponse = await fetch(url.toString(), {
       headers: { "X-Firebase-ETag": "true", "Cache-Control": "no-cache" }
     });
@@ -341,7 +341,7 @@ async function updateGameSaveMoneyAtomic(uid, delta, env) {
       headers: { "Content-Type": "application/json", "If-Match": etag },
       body: JSON.stringify(updatedSave)
     });
-    if (writeResponse.status === 412) continue;
+    if (writeResponse.status === 412) { await new Promise(resolve => setTimeout(resolve, 35 + Math.min(attempt, 10) * 25)); continue; }
     const writeBody = await writeResponse.text().catch(() => "");
     if (!writeResponse.ok) {
       throw new Error("Firebase para güncellemesi başarısız (HTTP " + writeResponse.status + "): " + writeBody.slice(0, 300));
@@ -612,14 +612,16 @@ async function handleAdminApi(request, env, pathname) {
       if (!Number.isFinite(amount) || !Number.isInteger(amount) || amount <= 0) return json({ error: "Para miktarı geçersiz." }, 400);
       const updated = await updateGameSaveMoneyAtomic(uid, amount, env);
       const profileName = await dbRequest("users/" + encodeURIComponent(uid) + "/profile/name", env);
-      await writePlayerMoney(uid, updated.money, profileName || updated.save.playerName, env);
+      try { await writePlayerMoney(uid, updated.money, profileName || updated.save.playerName, env); }
+      catch (indexError) { console.error('Admin addMoney: gameSave updated; leaderboard index will be repaired by cron:', indexError); }
       return json({ success: true, money: updated.money });
     } else if (body.action === "removeMoney") {
       const amount = Number(body.amount);
       if (!Number.isFinite(amount) || !Number.isInteger(amount) || amount <= 0) return json({ error: "Para miktarı geçersiz." }, 400);
       const updated = await updateGameSaveMoneyAtomic(uid, -amount, env);
       const profileName = await dbRequest("users/" + encodeURIComponent(uid) + "/profile/name", env);
-      await writePlayerMoney(uid, updated.money, profileName || updated.save.playerName, env);
+      try { await writePlayerMoney(uid, updated.money, profileName || updated.save.playerName, env); }
+      catch (indexError) { console.error('Admin removeMoney: gameSave updated; leaderboard index will be repaired by cron:', indexError); }
       return json({ success: true, money: updated.money });
     } else if (body.action === "reset") {
       // gameResetAt da güncellenir: çevrimiçi oyuncunun istemcisi eski kaydı geri yazmasın,
