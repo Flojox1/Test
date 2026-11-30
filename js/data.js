@@ -143,6 +143,18 @@ export function recipeCost(recipe) {
   return c;
 }
 export const BASE_RECIPE_COST = recipeCost(RECIPE);
+
+// Tüm türler en düşük konteyner ikliminde bile parti maliyetini karşılasın.
+// Fiyatlar önce yarıya indirilir; gerekiyorsa zarar etmeyi önleyen taban uygulanır.
+for (const [typeKey, type] of Object.entries(MUSHROOM_TYPES)) {
+  const materialCost = recipeCost(type.recipe) + Math.max(...Object.values(METHODS).map(method => Number(method.cost) || 0));
+  const totalYield = type.flushYield.reduce((sum, kg) => sum + Number(kg || 0), 0);
+  const climate = 0.35; // başlangıç konteyneri
+  const baseClimate = 0.6 + climate * 0.6;
+  const climateFit = climate >= type.climateMin ? 1 : Math.pow(climate / type.climateMin, 1.5);
+  const minProfitablePrice = Math.ceil(materialCost / Math.max(0.000001, totalYield * baseClimate * climateFit));
+  type.fixedPrice = Math.max(Math.round(Number(type.fixedPrice || 0) / 2), minProfitablePrice);
+}
 export const BATCH_YIELD_TOTAL = MUSHROOM_TYPES.oyster.flushYield.reduce((a, b) => a + b, 0);
 export const BATCH_YIELD_AVG = BATCH_YIELD_TOTAL / MUSHROOM_TYPES.oyster.flushYield.length;
 
