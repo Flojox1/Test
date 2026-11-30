@@ -311,10 +311,6 @@ export function advanceState() {
 
   if (state.day !== prevDay) {
     advanceShelterGrowth();
-    let salary = 0;
-    state.masters.forEach(m => salary += m.salary);
-    if (salary > 0) state.money -= salary;
-
     if (state.day % 60 === 0) {
       refreshMarket();
       state._marketChanged = true;
@@ -549,13 +545,16 @@ export function hireMaster(id, containerId) {
   const idx = state.availableMasters.findIndex(m => m.id === id);
   if (idx === -1) return;
   const master = state.availableMasters[idx];
+  const price = Number(master.price) || ({1:2000,2:4000,3:6000,4:8000,5:10000}[Number(master.stars)] || 2000);
+  if (state.money < price) { alert(`Bu ustayı satın almak için ${fmtMoney(price)} gerekiyor.`); return; }
   const target = state.containers.find(c => Number(c.id) === Number(containerId));
   if (!target) { alert('Önce bir konteyner seç.'); return; }
   if (state.masters.some(m => m.type === master.type && Number(m.containerId) === Number(target.id))) {
     alert(`Konteyner #${target.id} için zaten bir ${MASTER_TYPES[master.type].name} var.`);
     return;
   }
-  state.masters.push({ ...master, containerId: target.id });
+  state.money -= price;
+  state.masters.push({ ...master, price, containerId: target.id });
   state.availableMasters.splice(idx, 1);
   render(); save();
 }
@@ -1368,14 +1367,7 @@ export function renderPazar() {
 export function renderUstalar() {
   let html = `<div class="section-head"><h2>Ustalar</h2></div>`;
 
-  const totalSalary = state.masters.reduce((s, m) => s + m.salary, 0);
-  if (totalSalary > 0) {
-    html += `<div class="hint ${state.money < totalSalary ? 'danger' : ''}">
-      Günlük maaş: <b>₺${totalSalary}</b>${state.money < totalSalary ? ' · ⚠️ Bakiye düşük!' : ''}
-    </div>`;
-  } else {
-    html += `<div class="hint">Usta kiralamadın. Ustalar misel ekme ve hasat işlerini otomatikleştirir. Kontamine kompostları da temizler.</div>`;
-  }
+  html += `<div class="hint">Ustalar günlük maaş almaz. Bir ustayı yalnızca bir kez satın alırsın; 5 yıldızlı en pahalı usta ₺10.000.</div>`;
   
   html += `<div style="font-family:var(--font-head);font-size:0.82rem;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--green-bright);margin:14px 0 8px">Usta Davranışı</div>`;
   html += `
@@ -1415,7 +1407,7 @@ export function renderUstalar() {
           </div>
           <div class="master-info">
             <span class="mtype">${t.icon} ${t.name}</span>
-            <span class="msalary">₺${m.salary}/gün</span>
+            <span class="msalary">Satın alındı · Maaş yok</span>
           </div>
           <div class="master-effect">${effect}</div>
           <div class="master-actions">
@@ -1448,14 +1440,14 @@ export function renderUstalar() {
         </div>
         <div class="master-info">
           <span class="mtype">${t.icon} ${t.name}</span>
-          <span class="msalary">₺${m.salary}/gün</span>
+          <span class="msalary">Satın alma: ₺${Number(m.price)||({1:2000,2:4000,3:6000,4:8000,5:10000}[m.stars]||2000)}</span>
         </div>
         <div class="master-effect">${effect}</div>
         <div class="master-actions">
           <select class="setting-select" id="masterTarget-${m.id}" aria-label="Ustanın atanacağı konteyner" ${targets.length ? '' : 'disabled'}>
             ${targetOptions || '<option value="">Boş usta yeri yok</option>'}
           </select>
-          <button class="btn btn-green" data-action="hireMaster" data-id="${m.id}" data-target-select="masterTarget-${m.id}" ${targets.length ? '' : 'disabled'}>Kirala</button>
+          <button class="btn btn-green" data-action="hireMaster" data-id="${m.id}" data-target-select="masterTarget-${m.id}" ${targets.length ? '' : 'disabled'}>Satın Al</button>
         </div>
       </div>
     `;
