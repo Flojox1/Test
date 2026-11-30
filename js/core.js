@@ -176,7 +176,7 @@ export function isOwnMoneyEcho(value) {
 
 function cloudSaveUrl(uid, token) {
   const base = firebaseConfig.databaseURL.replace(/\/$/, "");
-  return \`${base}/users/\${encodeURIComponent(uid)}/gameSave.json?auth=\${encodeURIComponent(token)}\`;
+  return `${base}/users/${encodeURIComponent(uid)}/gameSave.json?auth=${encodeURIComponent(token)}`;
 }
 
 // Kayıt teşhisi: yalnızca en güncel revizyon tamamlandığında "kaydedildi" göster.
@@ -210,10 +210,10 @@ async function syncSaveSideEffects(uid, token, app, savedSnapshot) {
   const db = getDatabase(app);
   if (Date.now() - lastPublicProfileSyncAt >= 60000) {
     try {
-      const profileSnap = await get(ref(db, \`users/\${uid}/profile\`));
+      const profileSnap = await get(ref(db, `users/${uid}/profile`));
       const profile = profileSnap.val() || {};
       lastPublicProfileName = String(profile.name || savedSnapshot.playerName || 'Oyuncu').trim().slice(0, 20) || 'Oyuncu';
-      await set(ref(db, \`publicProfiles/\${uid}\`), {
+      await set(ref(db, `publicProfiles/${uid}`), {
         uid,
         name: lastPublicProfileName,
         avatarDataUrl: typeof profile.avatarDataUrl === 'string' ? profile.avatarDataUrl : '',
@@ -232,10 +232,10 @@ async function syncSaveSideEffects(uid, token, app, savedSnapshot) {
     try {
       const syncResponse = await fetch('https://email.akar4dogukan.workers.dev/game/leaderboard-sync', {
         method: 'POST',
-        headers: { Authorization: \`Bearer \${token}\`, 'Content-Type': 'application/json' }
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
       });
       const syncResult = await syncResponse.json().catch(() => ({}));
-      if (!syncResponse.ok) throw new Error(syncResult.error || \`HTTP \${syncResponse.status}\`);
+      if (!syncResponse.ok) throw new Error(syncResult.error || `HTTP ${syncResponse.status}`);
       lastLeaderboardSyncAt = Date.now();
       lastLeaderboardSyncMoney = currentMoney;
       lastLeaderboardSyncName = publicName;
@@ -261,7 +261,7 @@ async function writeCloudSave(saveSnapshot) {
   let resetDetected = false;
   let result;
   try {
-    result = await runTransaction(ref(getDatabase(app), \`users/\${uid}/gameSave\`), current => {
+    result = await runTransaction(ref(getDatabase(app), `users/${uid}/gameSave`), current => {
       if (current && current.schemaVersion === 0 && Number(current.resetAt) !== activeSaveResetAt) {
         resetDetected = true;
         return;
@@ -285,6 +285,10 @@ async function writeCloudSave(saveSnapshot) {
   if (!isValidSave(committedSave) || committedSave.schemaVersion !== 2) {
     throw new Error('Firebase transaction tamamlandı ancak sunucudan geçerli oyun kaydı alınamadı.');
   }
+
+  // Commit tamamlandı: sonraki yeniden denemelerde bu sürüm temel alınmalı.
+  // Aksi halde aynı para farkı ikinci kez uygulanabilir.
+  lastConfirmedSave = cloneSave(committedSave);
 
   // Sunucuya yazılan transaction sonucunu aynı oturumla tekrar okuyup doğrula.
   const verifyResponse = await fetch(cloudSaveUrl(uid, token), { cache: 'no-store' });
