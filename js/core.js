@@ -159,10 +159,37 @@ export function save() {
   if (remoteSaveTimer) clearTimeout(remoteSaveTimer);
 
   remoteSaveTimer = setTimeout(() => {
+    remoteSaveTimer = null;
     remoteSaveQueue = remoteSaveQueue
       .then(() => writeCloudSave())
       .catch(error => console.error("Hesap kaydı buluta gönderilemedi:", error));
   }, 800);
+}
+
+// Sayfa yenilenirken debounce zamanlayıcısı normalde tamamlanamadan iptal olur.
+// Gizlenme/kapanma anında bekleyen kaydı hemen kuyruğa alıp yazımın bitmesini bekle.
+export async function flushSave() {
+  if (!activeSaveUid) return;
+  if (remoteSaveTimer) {
+    clearTimeout(remoteSaveTimer);
+    remoteSaveTimer = null;
+  }
+  remoteSaveQueue = remoteSaveQueue
+    .then(() => writeCloudSave())
+    .catch(error => {
+      console.error("Sayfa kapanırken hesap kaydı buluta gönderilemedi:", error);
+      throw error;
+    });
+  await remoteSaveQueue;
+}
+
+// pagehide mobil tarayıcılarda beforeunload'dan daha güvenilirdir.
+// visibilitychange ise yenileme/kapatma başlamadan önce ek fırsat sağlar.
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => { flushSave().catch(() => {}); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushSave().catch(() => {});
+  });
 }
 
 // Eski/eksik alanları tamamlar
