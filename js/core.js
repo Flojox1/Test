@@ -257,19 +257,65 @@ async function writeCloudSave(saveSnapshot) {
   }
   const token = await user.getIdToken();
   const app = await getFirebaseApp();
-  const { getDatabase, ref, runTransaction } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
+  // Firebase JS SDK runTransaction, ETag çakışması sürerse dahili 25 denemeden
+  // sonra "maxretry" ile kesiliyor. REST koşullu PUT ile çakışmayı kendimiz yönetiyoruz.
+  // Her turda sunucunun güncel ETag'ini ve kaydını alıp yerel değişikliklerle birleştir.
+  const saveUrl = cloudSaveUrl(uid, token);
+  let committedSave = null;
   let resetDetected = false;
-  let result;
-  try {
-    result = await runTransaction(ref(getDatabase(app), `users/${uid}/gameSave`), current => {
-      if (current && current.schemaVersion === 0 && Number(current.resetAt) !== activeSaveResetAt) {
-        resetDetected = true;
-        return;
-      }
-      return mergeConcurrentSave(lastConfirmedSave, saveSnapshot, current);
-    }, { applyLocally: false });
-  } catch (error) {
-    throw new Error('Firebase yazma isteği başarısız [' + (error?.code || 'unknown') + ']: ' + (error?.message || error));
+  let lastConflictStatus = null;
+
+  for (let attempt = 1; attempt <= 12; attempt++) {
+    const readResponse = await fetch(saveUrl, {
+      method: 'GET',
+      headers: { 'X-Firebase-ETag': 'true' },
+      cache: 'no-store'
+    });
+    if (!readResponse.ok) {
+      const detail = await readResponse.text().catch(() => '');
+      throw new Error('Firebase kayıt ön okuması başarısız (HTTP ' + readResponse.status + '): ' + detail);
+    }
+
+    const etag = readResponse.headers.get('ETag');
+    if (!etag) {
+      throw new Error('Firebase ETag başlığını döndürmedi; güvenli kayıt yazımı durduruldu.');
+    }
+
+    const remoteSave = await readResponse.json();
+    if (remoteSave && remoteSave.schemaVersion === 0 &&
+        Number(remoteSave.resetAt) !== activeSaveResetAt) {
+      resetDetected = true;
+      break;
+    }
+
+    const nextSave = mergeConcurrentSave(lastConfirmedSave, saveSnapshot, remoteSave);
+    if (!isValidSave(nextSave) || nextSave.schemaVersion !== 2) {
+      throw new Error('Birleştirilen oyun kaydı geçersiz; Firebase üzerine yazılmadı.');
+    }
+
+    const writeResponse = await fetch(saveUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'If-Match': etag
+      },
+      body: JSON.stringify(nextSave),
+      cache: 'no-store'
+    });
+
+    if (writeResponse.status === 412) {
+      lastConflictStatus = 412;
+      // Başka sekme/cihaz aynı anda yazdı; sonraki turda güncel kaydı yeniden oku.
+      await new Promise(resolve => setTimeout(resolve, Math.min(800, 80 * attempt)));
+      continue;
+    }
+    if (!writeResponse.ok) {
+      const detail = await writeResponse.text().catch(() => '');
+      throw new Error('Firebase koşullu yazma başarısız (HTTP ' + writeResponse.status + '): ' + detail);
+    }
+
+    committedSave = await writeResponse.json();
+    break;
   }
 
   if (resetDetected) {
@@ -279,15 +325,16 @@ async function writeCloudSave(saveSnapshot) {
     setTimeout(() => window.location.reload(), 500);
     return null;
   }
-  if (!result.committed) throw new Error('Firebase transaction committed=false döndürdü; kayıt yazılmadı.');
-
-  const committedSave = result.snapshot?.val();
+  if (!committedSave) {
+    throw new Error('Firebase kaydı 12 kez çakıştı; güvenli yazım tamamlanamadı. Son HTTP durumu: ' +
+      (lastConflictStatus || 'bilinmiyor'));
+  }
   if (!isValidSave(committedSave) || committedSave.schemaVersion !== 2) {
-    throw new Error('Firebase transaction tamamlandı ancak sunucudan geçerli oyun kaydı alınamadı.');
+    throw new Error('Firebase yazma yanıtı geçerli bir oyun kaydı içermiyor.');
   }
 
-  // Commit tamamlandı: sonraki yeniden denemelerde bu sürüm temel alınmalı.
-  // Aksi halde aynı para farkı ikinci kez uygulanabilir.
+  // Koşullu PUT başarılı: aynı para farkının tekrar uygulanmasını önlemek için
+  // doğrulama isteğinden önce son onaylı temel kaydı güncelle.
   lastConfirmedSave = cloneSave(committedSave);
 
   // Sunucuya yazılan transaction sonucunu aynı oturumla tekrar okuyup doğrula.
