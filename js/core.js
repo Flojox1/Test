@@ -382,6 +382,17 @@ export async function load(uid, timeSettings = {}) {
     Object.assign(state, makeFreshState());
     refreshMasterPool();
     refreshMarket();
+    // İlk bulut kaydı tamamlanmadan sayfa yenilenmişse yerel kopyayı da kurtar.
+    try {
+      const pending = JSON.parse(localStorage.getItem(pendingSaveKey(uid)) || 'null');
+      if (pending?.uid === uid && Number(pending.resetAt) === 0 &&
+          isValidSave(pending.state) && pending.state.schemaVersion === 2) {
+        applySave(pending.state);
+        recoveredPendingSave = true;
+      }
+    } catch (error) {
+      console.warn('İlk kayıt için yerel kurtarma kopyası okunamadı:', error);
+    }
     activeSaveUid = uid;
   } else {
     throw new Error("Firebase'deki oyun kaydı okunamadı. Kayıt korunuyor ve buluta yazım kapalı.");
