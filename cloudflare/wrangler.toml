@@ -7,4 +7,4 @@ binding = "EMAIL_CODES"
 id = "9e9d1b0aeaa3479492762614a6ecb63d"
 
 [triggers]
-crons = ["0 */8 * * *"]
+crons = ["*/1 * * * *", "0 */8 * * *"]
