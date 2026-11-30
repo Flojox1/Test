@@ -1,5 +1,6 @@
 function parseAdminMoney(input){
- const raw=String(input??'').trim().toLowerCase().replace(/\s+/g,'').replace(/₺/g,'').replace(/,/g,'.');
+ let raw=String(input??'').trim().toLowerCase().replace(/\s+/g,'').replace(/₺/g,'');
+  if(/^\d{1,3}(?:\.\d{3})+$/.test(raw))raw=raw.replace(/\./g,'');else raw=raw.replace(/,/g,'.');
  const match=raw.match(/^([0-9]+(?:\.[0-9]+)?)(mr|m|b)?$/);
  if(!match)return NaN;
  const value=Number(match[1]),suffix=match[2]||'';
