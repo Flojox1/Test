@@ -52,10 +52,15 @@ try {
       setupBack.setAttribute('aria-hidden', 'true');
     }
 
+    const publicProfileRef=ref(db, `publicProfiles/${user.uid}`);
+    const publishPublicProfile=async value=>{const publicProfile={uid:user.uid,name:String(value.name||'Oyuncu').trim(),updatedAt:Date.now()};if(value.avatarDataUrl)publicProfile.avatarDataUrl=value.avatarDataUrl;await set(publicProfileRef,publicProfile);};
+    await publishPublicProfile(profile);
     const profileNameEl=document.getElementById('profileName'),profileEditForm=document.getElementById('profileEditForm'),editPlayerName=document.getElementById('editPlayerName'),avatarFile=document.getElementById('profileAvatarFile'),avatarImage=document.getElementById('profileAvatarImage'),avatarFallback=document.getElementById('profileAvatarFallback'),profileEditStatus=document.getElementById('profileEditStatus');
     let pendingAvatarData=null;
     const renderAvatar=value=>{if(value){avatarImage.src=value;avatarImage.hidden=false;avatarFallback.hidden=true;}else{avatarImage.removeAttribute('src');avatarImage.hidden=true;avatarFallback.hidden=false;}};
-    profileNameEl.textContent=profile.name.trim();editPlayerName.value=profile.name.trim();renderAvatar(profile.avatarDataUrl||'');
+    const profileTrigger=document.getElementById('profileOpen');
+    const renderTriggerAvatar=value=>{if(value){const img=document.createElement('img');img.src=value;img.alt='';img.className='profile-trigger-image';profileTrigger.replaceChildren(img);profileTrigger.classList.add('has-photo');}else{profileTrigger.textContent='👤';profileTrigger.classList.remove('has-photo');}};
+    profileNameEl.textContent=profile.name.trim();editPlayerName.value=profile.name.trim();renderAvatar(profile.avatarDataUrl||'');renderTriggerAvatar(profile.avatarDataUrl||'');
     document.getElementById('profileEmail').textContent = user.email || 'E-posta bulunamadı';
     const resizeAvatar=async file=>{
       if(!file||!file.type.startsWith('image/'))throw new Error('Lütfen bir görsel dosyası seç.');
@@ -71,7 +76,7 @@ try {
       event.preventDefault();const name=editPlayerName.value.trim().replace(/\s+/g,' ');
       if(name.length<2||name.length>20){profileEditStatus.textContent='Oyuncu adı 2-20 karakter arasında olmalı.';profileEditStatus.classList.add('error');return;}
       const button=profileEditForm.querySelector('button[type=submit]');button.disabled=true;profileEditStatus.classList.remove('error');profileEditStatus.textContent='Kaydediliyor...';
-      try{const changes={name};if(pendingAvatarData)changes.avatarDataUrl=pendingAvatarData;await update(profileRef,changes);profile={...profile,...changes};profileNameEl.textContent=name;renderAvatar(profile.avatarDataUrl||'');pendingAvatarData=null;avatarFile.value='';profileEditStatus.textContent='Profilin güncellendi.';window.dispatchEvent(new CustomEvent('florod-profile-updated',{detail:{name,avatarDataUrl:profile.avatarDataUrl||''}}));}
+      try{const changes={name};if(pendingAvatarData)changes.avatarDataUrl=pendingAvatarData;const nextProfile={...profile,...changes};await Promise.all([update(profileRef,changes),publishPublicProfile(nextProfile)]);profile=nextProfile;profileNameEl.textContent=name;renderAvatar(profile.avatarDataUrl||'');renderTriggerAvatar(profile.avatarDataUrl||'');pendingAvatarData=null;avatarFile.value='';profileEditStatus.textContent='Profilin güncellendi.';window.dispatchEvent(new CustomEvent('florod-profile-updated',{detail:{name,avatarDataUrl:profile.avatarDataUrl||''}}));}
       catch(error){profileEditStatus.textContent=error.message||'Profil kaydedilemedi.';profileEditStatus.classList.add('error');}finally{button.disabled=false;}
     });
 
